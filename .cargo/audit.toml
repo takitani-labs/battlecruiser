@@ -1,0 +1,3 @@
+[advisories]
+# quick-xml 0.30 is in Cargo.lock for a feature that no build turns on: `cargo tree -i quick-xml@0.30.0` finds nobody.
+ignore = ["RUSTSEC-2026-0194", "RUSTSEC-2026-0195"]

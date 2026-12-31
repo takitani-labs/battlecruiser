@@ -1,0 +1,126 @@
+name: security
+
+on:
+  # Every branch: what is pushed is public, merged or not.
+  push:
+  pull_request:
+  # New holes turn up in old code.
+  schedule:
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # On the runners of GitHub, which cost nothing here. Our own one takes neither a pull request nor a schedule.
+  check:
+    # A branch of this repository had its run when it was pushed.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [leaks, dependencies, android, workflows]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Of every branch and tag, for the leaks.
+          fetch-depth: ${{ matrix.check == 'leaks' && '0' || '1' }}
+          persist-credentials: false
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        if: matrix.check == 'android'
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - run: .github/ci/security.sh "$CHECK"
+        env:
+          CHECK: ${{ matrix.check }}
+          PRIVATE_NAMES: ${{ matrix.check == 'leaks' && secrets.PRIVATE_NAMES || '' }}
+
+  published:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # the logs of CI
+      issues: read
+      pull-requests: read
+      discussions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: .github/ci/security.sh published
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
+
+  # Reads the code itself. It takes long, so once a day.
+  code:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    name: code (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      security-events: write # what it finds goes to the Security tab, which only people who can push may open
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [rust, javascript-typescript, actions, java-kotlin]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.language == 'java-kotlin' && 'manual' || 'none' }}
+          queries: security-extended
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        if: matrix.language == 'java-kotlin'
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # CodeQL reads Kotlin while it compiles, and sees nothing of a compiler that runs in a daemon.
+      - name: Compile the Android app
+        if: matrix.language == 'java-kotlin'
+        working-directory: android
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" >/dev/null || true
+          ./gradlew --no-daemon --no-build-cache --rerun-tasks -Pkotlin.compiler.execution.strategy=in-process \
+            :app:compileReleaseKotlin
+
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+
+      # The analysis passes whatever it finds.
+      - name: Fail if one is open outside the tests
+        shell: bash # which also fails when gh does
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CATEGORY: /language:${{ matrix.language }}
+        run: |
+          open=$(gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/code-scanning/alerts?state=open&ref=$GITHUB_REF&tool_name=CodeQL&per_page=100" \
+            --jq '.[].most_recent_instance | select(.category == env.CATEGORY)
+              | select(.location.path | test("(^|/)tests?(/|[.]rs$)|[.]test[.]mjs$") | not) | .category' | wc -l)
+          if ((open)); then
+            echo "::error::$open open: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/security/code-scanning"
+            exit 1
+          fi

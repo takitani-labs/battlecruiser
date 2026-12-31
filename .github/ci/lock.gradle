@@ -1,0 +1,2 @@
+// Writes down every library that the Android app takes in, for osv-scanner to read.
+allprojects { dependencyLocking { lockAllConfigurations() } }

@@ -1,0 +1,12 @@
+# SHA-256 of values that look like secrets and are public anyway.
+# Keys and secrets from the examples of RFC 8291 and RFC 6455.
+15cef4b629cc2d07a4563df9516739d4c8d6097eb283e5260fd59299a3c99c56
+42c217f55f2adb8332d4252378027fa7f88d4cd90bf327d85600a71fd436eabe
+ac89d744ddaa2887d23e3b16fdbb4dc3a56731cb1b13069290850ed23b14b6f6
+bd47d1e142f6ec3bf049ad9dc5903fa22a446ac0f60684105bc7d1048b9aa096
+# The PEM header that a test writes around a key that it makes itself.
+957c7ce6d1fa6f459b6b7f29d80d4206825f3542265739e9115196455f3cf083
+# The word GITHUB_TOKEN, which setup-java prints as the name of a variable.
+d29e33c33d871a2c7300b14069b14643b54b5aeeadfc1347de15404fcb3a3cd2
+# The key of a cache in an old CI log.
+868fac76683b60992c52906997a66b26c70854ba0ec58643939215fb50150618

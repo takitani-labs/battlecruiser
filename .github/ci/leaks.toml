@@ -1,0 +1,55 @@
+# What betterleaks looks for here on top of its own rules.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "senha"
+description = "A password under a Portuguese name"
+regex = '''(?:(?i:senha)\w*["']?\s*(?::=|=>|[:=])\s*["']([^\s"'{}$<>]{6,})["']|SENHA[A-Z_]*=([^\s"'{}$<>()]{6,}))'''
+keywords = ["senha"]
+
+[[rules.tests]]
+name = "in quotes"
+input = 'let senha_banco = "abacaxi-verde";'
+expect = [{ secret = "abacaxi-verde" }]
+
+[[rules.tests]]
+name = "in the environment"
+input = "DB_SENHA=abacaxi-verde"
+expect = [{ secret = "abacaxi-verde" }]
+
+[[rules.tests]]
+name = "read from elsewhere"
+input = 'let senha = read_password();'
+expect = []
+
+[[rules]]
+id = "pgpassword"
+description = "A password of Postgres in front of a command"
+regex = '''PGPASSWORD=["']?([^\s"'$<>{}()]{6,})'''
+keywords = ["pgpassword"]
+
+[[rules.tests]]
+name = "in front of psql"
+input = "PGPASSWORD=abacaxi-verde psql -h db prod"
+expect = [{ secret = "abacaxi-verde" }]
+
+[[rules.tests]]
+name = "taken from a file"
+input = 'PGPASSWORD=$(cut -d: -f5 ~/.pgpass) psql'
+expect = []
+
+[[rules]]
+id = "pgpass"
+description = "A line of ~/.pgpass"
+regex = '''(?m)^[\w.*-]+:(?:\d{4,5}|\*):[\w*-]+:[\w*.-]+:(\S{6,})$'''
+
+[[rules.tests]]
+name = "a line of the file"
+input = "10.20.30.40:5432:prod:app:abacaxi-verde"
+expect = [{ secret = "abacaxi-verde" }]
+
+[[rules.tests]]
+name = "a place in a file"
+input = "main.rs:5432:17:error: expected"
+expect = []
