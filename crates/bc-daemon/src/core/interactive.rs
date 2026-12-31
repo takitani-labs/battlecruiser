@@ -1,4 +1,4 @@
-//! A terminal owns the Claude session even between turns and with no windows open.
+//! A terminal owns an agent session even between turns and with no windows open.
 
 use super::*;
 
@@ -11,13 +11,15 @@ pub struct Claim {
 pub enum News {
     Switched(Option<Claim>),
     Ready,
+    CanReturn(oneshot::Sender<Result<(), CallError>>),
+    Returned,
     Detached,
     Records(Vec<Event>),
     Ended(Option<String>),
     Left,
 }
 
-const PLACEHOLDER: &str = "Claude Code";
+const PLACEHOLDER: &str = "Terminal";
 
 pub(super) fn title(message: &Option<(Prompt, Prompt)>) -> String {
     message
@@ -25,7 +27,7 @@ pub(super) fn title(message: &Option<(Prompt, Prompt)>) -> String {
         .map_or_else(|| PLACEHOLDER.into(), |(_, prompt)| calls::title(prompt))
 }
 
-pub(super) fn busy(message: &str) -> CallError {
+pub(crate) fn busy(message: &str) -> CallError {
     CallError {
         code: ErrorCode::Busy,
         message: message.into(),
@@ -33,33 +35,42 @@ pub(super) fn busy(message: &str) -> CallError {
 }
 
 pub(super) fn occupied() -> CallError {
-    busy("Claude Code owns this thread. Exit Claude in its desktop terminal to return to Native.")
+    busy("This agent is running in a terminal. Select Native in the desktop window to resume here.")
 }
 
 impl Claim {
-    fn thread(&self, db: &Connection) -> Sql<Option<ThreadId>> {
+    fn thread(&self, db: &Connection, account: AccountId) -> Sql<Option<ThreadId>> {
         let found = db
             .prepare_cached(
-                "SELECT t.id,a.home FROM sessions s JOIN threads t ON t.id=s.thread
-             JOIN accounts a ON a.id=t.account AND a.engine=s.engine
-             WHERE s.engine='claude' AND s.session=?",
+                "SELECT s.thread,a.home,s.account FROM sessions s
+                 JOIN accounts a ON a.id=s.account
+                 WHERE s.engine=(SELECT engine FROM accounts WHERE id=?) AND s.session=?",
             )?
-            .query_row([&self.session], |row| {
-                Ok((ThreadId(row.get(0)?), row.get::<_, String>(1)?))
+            .query_row(params![account.0, self.session], |row| {
+                Ok((
+                    ThreadId(row.get(0)?),
+                    row.get::<_, String>(1)?,
+                    AccountId(row.get(2)?),
+                ))
             })
             .optional()?;
-        Ok(found.and_then(|(id, home)| {
-            self.homes
-                .contains(&bc_engine::system::native(&home))
-                .then_some(id)
+        Ok(found.and_then(|(id, home, owner)| {
+            (if self.homes.is_empty() {
+                owner == account
+            } else {
+                self.homes.contains(&bc_engine::system::native(&home))
+            })
+            .then_some(id)
         }))
     }
 }
 
 impl Core {
     pub(super) fn claimed(&self, thread: ThreadId) -> Sql<bool> {
-        for claim in self.active.values().filter_map(|r| r.switched.as_ref()) {
-            if claim.thread(&self.db)? == Some(thread) {
+        for run in self.active.values() {
+            if let Some(claim) = &run.switched
+                && claim.thread(&self.db, run.row.config.account)? == Some(thread)
+            {
                 return Ok(true);
             }
         }
@@ -70,11 +81,7 @@ impl Core {
         if self.stopping || db::off(&self.db)?.contains(&Feature::Terminal) {
             return Ok(Some(error(ErrorCode::Denied)));
         }
-        if let Some(why) = self.unavailable(account)? {
-            return Ok(Some(why));
-        }
-        let claude = db::account(&self.db, account)?.is_some_and(|a| a.engine == "claude");
-        Ok((!claude).then(|| busy("Terminal and Split require a Claude Code account.")))
+        self.unavailable(account)
     }
 
     pub(super) fn interactive(&mut self, id: ThreadId, instance: RequestId, news: News) -> Sql<()> {
@@ -87,7 +94,7 @@ impl Core {
                 News::Switched(claim) => {
                     // Native must resume from disk when the other terminal gives the session back.
                     if let Some(claim) = &claim
-                        && let Some(id) = claim.thread(&c.db)?
+                        && let Some(id) = claim.thread(&c.db, r.row.config.account)?
                         && c.active.get(&id).is_some_and(|r| r.process == Process::Up)
                     {
                         c.edit(id, |r, _| {
@@ -99,24 +106,53 @@ impl Core {
                 }
                 News::Ready => {
                     if let Some(owner) = &mut r.live.interactive { owner.ready = true; }
+                    #[cfg(windows)]
+                    if db::account(&c.db, r.row.config.account)?.is_some_and(|account| {
+                            matches!(account.engine.as_str(), "codex" | "muse" | "antigravity")
+                        })
+                    {
+                        if let Some(owner) = &mut r.live.interactive { owner.detached = true; }
+                        let notice = Notice::Said {
+                            warning: true,
+                            text: "Battlecruiser cannot verify this agent's terminal session on Windows. Exit the CLI yourself and use Continue to find a saved session.".into(),
+                        };
+                        r.insert(c, Content::Notice(notice), None)?;
+                    }
                     r.changed();
                 }
-                News::Detached => {
-                    if let Some(owner) = &mut r.live.interactive { owner.detached = true; }
-                    r.changed();
-                    r.release(c, Outcome::Stopped, false)?;
-                    let text = "Claude changed sessions, rewound the conversation, or stopped writing a readable transcript. Updates stopped to keep conversations separate. Native can only resume the original saved session. Use Continue to open another session.";
-                    let notice = Notice::Said { warning: true, text: text.into() };
-                    r.insert(c, Content::Notice(notice), None)?;
+                News::CanReturn(reply) => {
+                    let result = if c.stopping || c.next_program.is_some() || !owner.is_some_and(|o| o.ready) {
+                        Err(busy("Wait for the terminal to finish opening."))
+                    } else if owner.is_some_and(|o| o.detached) || r.switched.is_some() {
+                        Err(busy("The session changed. Exit the agent in its terminal to keep the original conversation separate."))
+                    } else if r.working() || r.waiting().next().is_some() {
+                        Err(busy("The agent is still working. Wait for it to finish, then select Native again."))
+                    } else if owner.is_some_and(|o| o.recorded) && !r.live.sessions.contains(&r.row.config.account) {
+                        Err(busy("Waiting for the agent to save this session."))
+                    } else if let Some(why) = c.unavailable(r.row.config.account)? {
+                        Err(why)
+                    } else {
+                        Ok(())
+                    };
+                    let _ = reply.send(result);
                 }
+                News::Returned => {
+                    r.live.interactive = None;
+                    r.terminal_ended(c, None)?;
+                }
+                News::Detached => r.detach_terminal(c)?,
                 News::Records(events) => {
                     if let Some(owner) = &mut r.live.interactive
                         && !owner.recorded
+                        && events.iter().any(|e| matches!(e, Event::Item { .. }))
                     {
                         owner.recorded = true;
                         r.changed();
                     }
                     for event in events {
+                        if r.live.interactive.is_none_or(|owner| owner.detached) {
+                            break;
+                        }
                         r.record(c, event)?;
                     }
                 }
@@ -129,13 +165,30 @@ impl Core {
 }
 
 impl Run {
+    pub(super) fn detach_terminal(&mut self, c: &mut Core) -> Sql<()> {
+        let Some(owner) = &mut self.live.interactive else {
+            return Ok(());
+        };
+        if std::mem::replace(&mut owner.detached, true) {
+            return Ok(());
+        }
+        self.changed();
+        self.release(c, Outcome::Stopped, false)?;
+        let notice = Notice::Said {
+            warning: true,
+            text: "Battlecruiser lost track of this session. Transcript updates stopped to keep conversations separate. Native can only resume the original saved session. Use Continue to open another session.".into(),
+        };
+        self.insert(c, Content::Notice(notice), None)?;
+        Ok(())
+    }
+
     fn record(&mut self, c: &mut Core, event: Event) -> Sql<()> {
         if let Event::Item {
             content: Content::User(prompt),
             parent: None,
             ..
         } = &event
-            && self.row.title == PLACEHOLDER
+            && matches!(self.row.title.as_str(), PLACEHOLDER | "Claude Code")
             && self.last.is_none()
             && !prompt.is_blank()
             && db::title_flags(&c.db, self.row.id)? == (false, 0)
@@ -151,6 +204,7 @@ impl Run {
             | Event::Append { .. }
             | Event::Removed(_)
             | Event::Progress { .. }
+            | Event::Background(_)
             | Event::LeftRunning { .. } => self.event(c, event),
             _ => Ok(()),
         }
@@ -180,17 +234,23 @@ impl Run {
         {
             return Ok(Err(busy(worktree::GOES)));
         }
+        let Some(account) = db::account(&c.db, config.account)? else {
+            return Ok(Err(error(ErrorCode::NotFound)));
+        };
         let session =
-            c.db.prepare_cached("SELECT copy_of FROM sessions WHERE thread=? AND engine='claude'")?
-                .query_row([id.0], |row| row.get::<_, Option<String>>(0))
-                .optional()?;
-        if self.last.is_some()
-            && (session.is_none()
-                || session.flatten().is_some()
-                || db::history(&c.db, id, "claude", true)?.is_some())
+            c.db.prepare_cached(
+                "SELECT account, copy_of IS NOT NULL FROM sessions WHERE thread=? AND engine=?",
+            )?
+            .query_row(params![id.0, account.engine], |row| {
+                Ok((AccountId(row.get(0)?), row.get::<_, bool>(1)?))
+            })
+            .optional()?;
+        if session.is_some_and(|(owner, copy)| owner != config.account || copy)
+            || self.last.is_some()
+                && (session.is_none() || db::history(&c.db, id, &account.engine, true)?.is_some())
         {
             return Ok(Err(busy(
-                "Continue in Native first. Claude needs a saved session with the latest conversation before it can open in Terminal.",
+                "Continue in Native first so the agent has a saved session with the latest conversation.",
             )));
         }
         self.reserve(c)?;
@@ -220,7 +280,7 @@ impl Run {
         let why = why.or_else(|| {
             let owner = owner?;
             (owner.ready && !owner.detached && !owner.recorded).then(|| {
-                "Claude saved no new conversation records. Check transcript persistence. Native can only use the last saved session and will start fresh if there is none.".into()
+                "The agent saved no new conversation records. Native resumes the last saved session or starts fresh if there is none.".into()
             })
         });
         self.switched = None;

@@ -1,6 +1,9 @@
 mod database;
 mod files;
 
+pub(crate) use database::workspace;
+pub(crate) use files::typed;
+
 use bc_engine::{Listing, Past, rows};
 use std::collections::{BTreeMap, HashSet};
 use std::io;
@@ -17,16 +20,20 @@ pub(crate) enum Store {
 }
 
 impl Store {
+    pub fn folder(self, home: &Path) -> PathBuf {
+        match self {
+            Self::Gemini => home.join("tmp"),
+            Self::Grok | Self::Kimi => home.join("sessions"),
+            Self::Muse => home.join("../../.local/share/muse"),
+            _ => home.to_owned(),
+        }
+    }
+
     pub fn read(self, homes: &[PathBuf], only: Option<&str>) -> Listing {
         let mut list = Listing::default();
         let mut stores = BTreeMap::<_, Vec<_>>::new();
         for home in homes {
-            let path = match self {
-                Self::Gemini => home.join("tmp"),
-                Self::Grok | Self::Kimi => home.join("sessions"),
-                Self::Muse => home.join("../../.local/share/muse"),
-                _ => home.clone(),
-            };
+            let path = self.folder(home);
             match bc_engine::system::real(&path) {
                 Ok(folder) => stores.entry(folder).or_default().push(home.clone()),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}

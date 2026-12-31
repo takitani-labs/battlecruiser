@@ -318,3 +318,99 @@ fn commands_list_skills_in_the_project_without_starting_a_turn() {
     assert!(told(&home, PERSONAL, "turn/start").is_empty());
     home.stop(true);
 }
+
+#[test]
+fn switching_codex_to_native_resumes_the_pty_rollout_on_the_selected_account() {
+    use bc_proto::terminal::{Call as Pty, Size};
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let mut home = Home::new("");
+    fs::create_dir_all(home.path(PERSONAL)).unwrap();
+    home.write(&format!("{PERSONAL}/auth.json"), "{}");
+    home.write(&format!("{PERSONAL}/fixture"), "resume");
+    let script = r#"#!/bin/sh
+set -eu
+test "$CODEX_HOME" = "$HOME/.codex-profiles/a-personal"
+if [ "$1" = app-server ]; then exec "$HOME/native" "$@"; fi
+test -t 0 && test -t 1 && test -t 2
+test "$PWD" = "$HOME/project"
+dir="$CODEX_HOME/sessions/2026/12/25"
+mkdir -p "$dir"
+exec 3>>"$dir/rollout-2026-12-25T00-12-03-SESSION.jsonl"
+now=$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)
+case "$now" in *N*) sleep 1; now=$(date -u +%Y-%m-%dT%H:%M:%SZ);; esac
+echo "{\"type\":\"session_meta\",\"payload\":{\"id\":\"SESSION\",\"timestamp\":\"$now\",\"cwd\":\"$PWD\",\"source\":\"cli\"}}" >&3
+echo '{"type":"event_msg","payload":{"type":"task_started"}}' >&3
+echo '{"type":"event_msg","payload":{"type":"user_message","message":"m1"}}' >&3
+echo '{"type":"response_item","payload":{"type":"function_call","call_id":"c","name":"read","arguments":"{}"}}' >&3
+while [ ! -f finish ]; do sleep 0.05; done
+echo '{"type":"response_item","payload":{"type":"function_call_output","call_id":"c","output":"value"}}' >&3
+echo '{"type":"event_msg","payload":{"type":"agent_message","message":"One."}}' >&3
+echo '{"type":"event_msg","payload":{"type":"task_complete"}}' >&3
+exec sleep 60
+"#;
+    home.write("terminal", &script.replace("SESSION", SESSION));
+    fs::set_permissions(home.path("terminal"), fs::Permissions::from_mode(0o700)).unwrap();
+    std::os::unix::fs::symlink(CODEX, home.path("native")).unwrap();
+    let mut cmd = crate::terminal::with_shells(&home);
+    cmd.env("BATTLECRUISER_CODEX", home.path("terminal"));
+    let mut w = home.spawn(cmd);
+    let project = w.project(&home);
+    assert_eq!(
+        w.call(Call::Interact {
+            place: Place::NewIn(project),
+            config: config(1),
+            worktree: false
+        }),
+        Reply::Thread(T)
+    );
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| {
+        t.page
+            .items
+            .iter()
+            .any(|i| matches!(i.content, Content::Tool(_)))
+            || t.live.interactive.is_none()
+    });
+    assert_eq!(said(&t), ["m1"], "{t:?}");
+    let instance = t.live.interactive.unwrap().instance;
+    let daemon = std::path::Path::new(DAEMON);
+    let mut w = home.hand_over(daemon, daemon);
+    assert_eq!(w.open(T).live.interactive.unwrap().instance, instance);
+    w.call(Call::AgentTerminal {
+        instance,
+        call: Pty::Show(Size {
+            columns: 80,
+            rows: 24,
+        }),
+    });
+    assert_eq!(
+        w.result(Call::ReturnToNative { instance })
+            .unwrap_err()
+            .code,
+        ErrorCode::Busy
+    );
+    home.gate("finish");
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| t.page.turns[0].end.is_some());
+    assert_eq!(said(&t), ["m1", "One."]);
+    assert_eq!(
+        t.page
+            .items
+            .iter()
+            .filter(|i| matches!(i.content, Content::Tool(_)) && i.status == Status::Done)
+            .count(),
+        1
+    );
+    assert_eq!(w.call(Call::ReturnToNative { instance }), Reply::Done);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| t.live.interactive.is_none());
+    assert_eq!(w.call(send(2, 1)), Reply::Done);
+    let t = w.ended();
+    assert_eq!(said(&t), ["m1", "One.", "m2", "I remember."], "{t:?}");
+    assert_eq!(
+        told(&home, PERSONAL, "thread/resume")[0]["threadId"],
+        SESSION
+    );
+    home.stop(true);
+}

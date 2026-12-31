@@ -2,7 +2,7 @@ use crate::Env;
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::ffi::OsStringExt as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// What it was started with. `None` once it is over.
 pub fn words(pid: i32) -> Option<Vec<String>> {
@@ -35,6 +35,32 @@ pub fn files(pid: i32) -> Vec<PathBuf> {
     let open = open.into_iter().flatten().flatten();
     open.filter_map(|entry| fs::read_link(entry.path()).ok())
         .filter(|path| path.is_absolute())
+        .collect()
+}
+
+/// Session pickers also open other conversations for reading.
+pub fn writers(pid: i32, wanted: impl Fn(&Path) -> bool) -> Vec<(PathBuf, (u64, u64))> {
+    let process = PathBuf::from(format!("/proc/{pid}"));
+    crate::entries(&process.join("fd"))
+        .filter_map(|fd| {
+            let path = fd.read_link().ok()?;
+            if !wanted(&path) {
+                return None;
+            }
+            let info = fs::read_to_string(process.join("fdinfo").join(fd.file_name()?)).ok()?;
+            let held = info.lines().any(|line| {
+                if let Some(flags) = line.strip_prefix("flags:") {
+                    return u32::from_str_radix(flags.trim(), 8)
+                        .is_ok_and(|flags| matches!(flags & 3, 1 | 2));
+                }
+                line.starts_with("lock:") && line.split_whitespace().any(|word| word == "WRITE")
+            });
+            if !held {
+                return None;
+            }
+            let identity = super::identity(&fd, &fd.metadata().ok()?)?;
+            (fd.read_link().ok()? == path).then_some((path, identity))
+        })
         .collect()
 }
 

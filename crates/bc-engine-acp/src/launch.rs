@@ -2,6 +2,7 @@ use crate::{
     agents::{Agent, CopySession},
     catalog,
     options::{KnownEfforts, Setting},
+    past::Store,
     protocol::{Replay, Wire},
 };
 use bc_engine::{
@@ -203,12 +204,41 @@ impl Engine for Acp {
 }
 
 impl Acp {
+    pub(crate) fn account(&self, spec: &Spec, person: &Path) -> bool {
+        self.0.homes.is_some()
+            || spec.home == person.join(self.0.home)
+            || self
+                .account_variable()
+                .and_then(|key| var(&spec.env, key))
+                .is_some_and(|dir| spec.home == Path::new(dir).join(self.0.name))
+    }
+
+    fn account_variable(&self) -> Option<&'static str> {
+        match self.0.store {
+            Store::Muse => Some("XDG_CONFIG_HOME"),
+            Store::OpenCode => Some("XDG_DATA_HOME"),
+            _ => None,
+        }
+    }
+
     fn signed_in(&self, home: &Path) -> bool {
         self.0.signed_in.iter().any(|at| holds(&home.join(at)))
     }
 
-    fn prepare(&self, spec: Spec) -> Result<(Launch, Wire), Failure> {
+    pub(crate) fn launch(&self, spec: &mut Spec) -> Result<Launch, Failure> {
         let agent = self.0;
+        if let Some(account) = self.account_variable() {
+            spec.env.retain(|(key, dir)| {
+                if key == account {
+                    return Path::new(dir).is_absolute()
+                        && Path::new(dir).join(agent.name) == spec.home;
+                }
+                !matches!(
+                    key.to_str(),
+                    Some("XDG_DATA_HOME" | "XDG_CONFIG_HOME" | "XDG_STATE_HOME")
+                ) || Path::new(dir).is_absolute()
+            });
+        }
         let person = var(&spec.env, "HOME").map(Path::new);
         let version = person
             .zip(agent.version)
@@ -222,6 +252,42 @@ impl Acp {
         let first: Vec<_> = first.iter().map(String::as_str).collect();
         let program = find_program(agent.program, agent.own, &first, &spec.env)?;
 
+        let default = person.is_some_and(|p| spec.home == p.join(agent.home));
+        let folders = person.into_iter().chain(spec.cwd.ancestors());
+        let config = var(&spec.env, "XDG_CONFIG_HOME").map(Path::new);
+        let settings = folders.flat_map(|folder| {
+            agent.settings.iter().map(move |at| {
+                if Some(folder) == person
+                    && let Some(config) = config
+                    && let Some(file) = at.strip_prefix(".config/")
+                {
+                    return config.join(file);
+                }
+                folder.join(at)
+            })
+        });
+        let settings: String = settings.filter_map(|file| words(&file)).collect();
+        let mut env = clean(std::mem::take(&mut spec.env), agent.vendor);
+        env.retain(|(name, _)| {
+            let key = agent.keys.lines().find(|key| name == key);
+            key.is_none_or(|key| settings.contains(&format!("{{env:{key}}}")))
+        });
+        if let Some((name, _)) = agent.homes.filter(|_| !default) {
+            env.push((name.into(), spec.home.clone().into_os_string()));
+        }
+        env.extend(agent.env.iter().map(|(k, v)| (k.into(), v.into())));
+        Ok(Launch {
+            program,
+            args: vec![],
+            cwd: spec.cwd.clone(),
+            env,
+        })
+    }
+
+    fn prepare(&self, mut spec: Spec) -> Result<(Launch, Wire), Failure> {
+        let agent = self.0;
+        let mut launch = self.launch(&mut spec)?;
+        let person = var(&launch.env, "HOME").map(Path::new);
         let default = person.is_some_and(|p| spec.home == p.join(agent.home));
         let login = match agent.homes {
             None => agent.login.into(),
@@ -292,18 +358,6 @@ impl Acp {
             catalog_efforts,
         );
 
-        let folders = person.into_iter().chain(spec.cwd.ancestors());
-        let settings = folders.flat_map(|folder| agent.settings.iter().map(|at| folder.join(at)));
-        let settings: String = settings.filter_map(|file| words(&file)).collect();
-        let mut env = clean(spec.env, agent.vendor);
-        env.retain(|(name, _)| {
-            let key = agent.keys.lines().find(|key| name == key);
-            key.is_none_or(|key| settings.contains(&format!("{{env:{key}}}")))
-        });
-        if let Some((name, _)) = agent.homes.filter(|_| !default) {
-            env.push((name.into(), spec.home.into_os_string()));
-        }
-        env.extend(agent.env.iter().map(|(k, v)| (k.into(), v.into())));
         let mut args: Vec<OsString> = agent.args.iter().map(Into::into).collect();
         if agent.effort_config
             && let Some(effort) = spec.effort
@@ -316,15 +370,8 @@ impl Acp {
                 "model_reasoning_efforts={}".into(),
             ]);
         }
-        Ok((
-            Launch {
-                program,
-                args,
-                cwd: spec.cwd,
-                env,
-            },
-            protocol,
-        ))
+        launch.args = args;
+        Ok((launch, protocol))
     }
 }
 

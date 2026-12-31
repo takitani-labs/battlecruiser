@@ -8,7 +8,7 @@ use crate::{
     tools::{self, Shown},
 };
 use bc_engine::{Cx, Event, Key, Reader, frame, rows};
-use bc_proto::{Content, Failure, Notice, Outcome, Status, ToolKind};
+use bc_proto::{Content, Failure, Format, Notice, Outcome, Status, ToolKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
@@ -22,6 +22,10 @@ pub(crate) struct Rollout {
     effort: String,
     /// The calls of the agent whose rows are still theirs. An item says what one did, but only at its end.
     calls: Vec<Call>,
+    #[serde(default)]
+    legacy: bool,
+    #[serde(default)]
+    interactive: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -40,6 +44,31 @@ impl Rollout {
             model: String::new(),
             effort: String::new(),
             calls: vec![],
+            legacy: false,
+            interactive: false,
+        }
+    }
+
+    pub(crate) fn history(&mut self, meta: &Value) {
+        self.legacy = meta["history_mode"] != "paginated";
+        self.interactive = true;
+    }
+
+    pub(crate) fn record(&mut self, row: &Value, cx: &mut Cx) {
+        let what = &row["payload"];
+        match string(row, "type") {
+            "session_meta" => {
+                if let Some(cwd) = nonempty(&what["cwd"]) {
+                    self.items.paths.cwd = PathBuf::from(cwd);
+                }
+            }
+            "turn_context" => {
+                self.model = string(what, "model").into();
+                self.effort = string(what, "effort").into();
+            }
+            "event_msg" => self.event(what, cx),
+            "response_item" => self.response(what, cx),
+            _ => {}
         }
     }
 
@@ -49,6 +78,29 @@ impl Rollout {
                 if !std::mem::replace(&mut self.items.open, true) {
                     cx.events.push(Event::TurnStarted { by_agent: false });
                 }
+            }
+            "user_message" | "agent_message" | "agent_reasoning" if self.legacy => {
+                let content = match string(event, "type") {
+                    "user_message" => nonempty(&event["message"]).map(|s| Content::User(s.into())),
+                    "agent_message" => nonempty(&event["message"]).map(|s| Content::Text(s.into())),
+                    _ => nonempty(&event["text"]).map(|s| Content::Thinking(s.into())),
+                };
+                if let Some(content) = content {
+                    cx.events.push(Event::Item {
+                        key: self.items.key(),
+                        parent: None,
+                        status: Status::Done,
+                        content,
+                        parts: None,
+                    });
+                }
+            }
+            "web_search_end" if self.legacy => {
+                let search = json!({
+                    "type":"WebSearch", "id":event["call_id"],
+                    "query":event["query"], "action":event["action"]
+                });
+                self.items.item(MAIN, &translated(&search), true, cx);
             }
             "item_completed" => self.item(&event["item"], cx),
             "task_complete" => {
@@ -91,16 +143,38 @@ impl Rollout {
                 self.items.notice(notice, cx);
             }
             kind => {
-                let speaks = matches!(kind, "AgentMessage" | "Reasoning" | "Plan");
                 let item = translated(item);
                 let id = string(&item, "id");
-                if !speaks && !id.is_empty() && !self.calls.is_empty() {
-                    let call = self.calls.remove(0);
+                let call_id = nonempty(&item["callId"]);
+                let at = self
+                    .calls
+                    .iter()
+                    .position(|c| c.id == call_id.unwrap_or(id));
+                // Older command items have an independent id and no call_id.
+                let single =
+                    call_id.is_none() && kind == "CommandExecution" && self.calls.len() == 1;
+                if !id.is_empty()
+                    && let Some(at) = at.or(single.then_some(0))
+                {
+                    let call = self.calls.remove(at);
                     if let Some(row) = self.items.rows.get_mut(&call.row) {
                         row.id = id.into();
                     }
                 }
                 let begins = item["type"] == "subAgentActivity";
+                if begins
+                    && matches!(
+                        string(&item, "kind"),
+                        "completed" | "failed" | "interrupted"
+                    )
+                {
+                    self.items.finish_agent(
+                        string(&item, "agentThreadId"),
+                        &json!({"status":item["kind"]}),
+                        cx,
+                    );
+                    return;
+                }
                 self.items.item(MAIN, &item, !begins, cx);
             }
         }
@@ -121,6 +195,11 @@ impl Rollout {
                 } else if let Some(command) = nonempty(&args["cmd"]).or(nonempty(&args["command"]))
                 {
                     self.call(id, command, cx);
+                } else if self.legacy
+                    && let Some(name) = nonempty(&item["name"])
+                {
+                    let tool = tools::tool(name, ToolKind::Other, name, "");
+                    self.begin(id, tool, cx);
                 }
             }
             "custom_tool_call_output" | "function_call_output" => {
@@ -135,8 +214,27 @@ impl Rollout {
                     self.calls[at].id = cell.trim().into();
                 } else {
                     let call = self.calls.remove(at);
-                    self.items.rows.remove(&call.row);
-                    cx.events.push(Event::Removed(call.row));
+                    // Legacy sessions have no completed item to replace this call.
+                    if self.legacy {
+                        if let Some(row) = self.items.rows.get(&call.row) {
+                            let mut parts = vec![];
+                            rows::add(&mut parts, Format::Output, output.into());
+                            let shown = Shown {
+                                tool: row.tool.clone(),
+                                parts,
+                                status: if item["status"] == "failed" {
+                                    Status::Failed
+                                } else {
+                                    Status::Done
+                                },
+                            };
+                            self.items.finish(call.row, shown, cx);
+                        }
+                    } else {
+                        self.items.rows.remove(&call.row);
+                        cx.events.push(Event::Removed(call.row));
+                        self.items.tell_background(cx);
+                    }
                 }
             }
             _ => {}
@@ -144,10 +242,14 @@ impl Rollout {
     }
 
     fn call(&mut self, id: &str, command: &str, cx: &mut Cx) {
+        let tool = tools::tool("exec", ToolKind::Command, "Run", command);
+        self.begin(id, tool, cx);
+    }
+
+    fn begin(&mut self, id: &str, tool: bc_proto::Tool, cx: &mut Cx) {
         if id.is_empty() {
             return;
         }
-        let tool = tools::tool("exec", ToolKind::Command, "Run", command);
         let shown = Shown {
             tool,
             parts: vec![],
@@ -159,8 +261,19 @@ impl Rollout {
     }
 
     fn close(&mut self, outcome: Outcome, cx: &mut Cx) {
+        if self.interactive {
+            for row in self.items.rows.values_mut() {
+                row.phase = crate::running::Phase::After;
+            }
+            self.items.tell_background(cx);
+            if std::mem::take(&mut self.items.open) {
+                cx.events.push(Event::TurnEnded(outcome));
+            }
+            return;
+        }
         self.calls.clear();
         self.items.close(outcome, cx);
+        self.items.tell_background(cx);
     }
 }
 
@@ -178,24 +291,13 @@ impl Reader for Rollout {
         ) {
             return;
         }
-        let row = frame(line).unwrap_or_default();
-        let what = &row["payload"];
-        match &*kind {
-            "session_meta" => {
-                if let Some(cwd) = nonempty(&what["cwd"]) {
-                    self.items.paths.cwd = PathBuf::from(cwd);
-                }
-            }
-            "turn_context" => {
-                self.model = string(what, "model").into();
-                self.effort = string(what, "effort").into();
-            }
-            "event_msg" => self.event(what, cx),
-            _ => self.response(what, cx),
+        if let Some(row) = frame(line) {
+            self.record(&row, cx);
         }
     }
 
     fn end(&mut self, cx: &mut Cx) {
+        self.interactive = false;
         self.close(Outcome::Stopped, cx);
     }
 

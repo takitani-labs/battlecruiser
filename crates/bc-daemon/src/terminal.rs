@@ -110,6 +110,7 @@ type Commands = UnboundedReceiver<Command>;
 
 enum Command {
     Call(Caller, Call),
+    Native(Caller),
     /// The client is gone.
     Leave(Client),
     End,
@@ -129,8 +130,8 @@ pub struct Left {
     /// What the program has not read.
     #[serde(with = "base64")]
     input: Vec<u8>,
-    #[serde(default)]
-    claude: Option<Box<session::Follow>>,
+    #[serde(default, alias = "claude")]
+    agent: Option<Box<session::Follow>>,
     screen: Kept,
     used: bool,
 }
@@ -158,7 +159,7 @@ struct Inner {
     off: bool,
     stopped: bool,
     all: HashMap<ThreadId, Terminal>,
-    claude: HashMap<RequestId, (ThreadId, UnboundedSender<Command>)>,
+    agents: HashMap<RequestId, (ThreadId, UnboundedSender<Command>)>,
     /// Also of shells that were told to end.
     running: Vec<(ThreadId, JoinHandle<()>)>,
     left: Vec<Left>,
@@ -193,7 +194,7 @@ impl Inner {
     }
 
     fn tell_all(&self, command: impl Fn() -> Command) {
-        for (_, tell) in self.claude.values() {
+        for (_, tell) in self.agents.values() {
             let _ = tell.send(command());
         }
         for terminal in self.all.values() {
@@ -214,7 +215,7 @@ impl Inner {
     }
 
     fn leave(&mut self, client: Client) {
-        for (_, tell) in self.claude.values() {
+        for (_, tell) in self.agents.values() {
             let _ = tell.send(Command::Leave(client));
         }
         self.all.retain(|_, terminal| match terminal {
@@ -262,7 +263,7 @@ impl Terminals {
         }
     }
 
-    pub fn claude(
+    pub fn agent(
         self: &Arc<Self>,
         id: ThreadId,
         instance: RequestId,
@@ -278,16 +279,22 @@ impl Terminals {
             rows: 30,
         };
         let (pty, inside) = shell::open(size).map_err(session::failed)?;
-        let begin = Begin::Claude(inside, size, instance, Box::new(start));
+        let begin = Begin::Agent(inside, size, instance, Box::new(start));
         self.run(&mut inner, id, &cwd, pty, begin)
             .map_err(session::failed)
     }
 
-    pub fn claude_call(&self, caller: Caller, instance: RequestId, call: Call) {
+    pub fn return_to_native(&self, caller: Caller, instance: RequestId) {
+        if let Some((_, tell)) = self.lock().agents.get(&instance) {
+            let _ = tell.send(Command::Native(caller));
+        }
+    }
+
+    pub fn agent_call(&self, caller: Caller, instance: RequestId, call: Call) {
         if matches!(call, Call::Open(_) | Call::End) {
             return caller.reply(Err(error(ErrorCode::Denied)));
         }
-        if let Some((_, tell)) = self.lock().claude.get(&instance) {
+        if let Some((_, tell)) = self.lock().agents.get(&instance) {
             let _ = tell.send(Command::Call(caller, call));
         }
     }
@@ -335,7 +342,7 @@ impl Terminals {
         inner.running.retain(|(_, thread)| !thread.is_finished());
         inner.running.push((thread, running));
         if let Some(instance) = instance {
-            inner.claude.insert(instance, (thread, tell));
+            inner.agents.insert(instance, (thread, tell));
         } else {
             inner.all.insert(thread, Terminal::Up { tell, pty });
         }
@@ -357,7 +364,7 @@ impl Terminals {
                     let hub = self.hub.clone();
                     tokio::spawn(async move {
                         let news = crate::core::interactive::News::Ended(Some(
-                            "Could not restore the Claude terminal.".into(),
+                            "Could not restore the agent terminal.".into(),
                         ));
                         let _ = hub
                             .send(Input::Interactive(thread, instance, news).into())
@@ -418,7 +425,7 @@ impl Terminals {
                 Command::Call(caller, call) => inner.tell(caller, thread, call),
                 Command::Leave(client) => inner.leave(client),
                 Command::End => inner.end(&[thread]),
-                Command::Stop | Command::HandOver => {}
+                Command::Stop | Command::HandOver | Command::Native(_) => {}
             }
         }
     }
@@ -449,7 +456,7 @@ impl Terminals {
         let inner = self.lock();
         let interactive = |inner: &Inner| {
             inner
-                .claude
+                .agents
                 .values()
                 .map(|(id, _)| *id)
                 .collect::<HashSet<_>>()

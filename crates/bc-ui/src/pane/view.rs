@@ -558,16 +558,14 @@ impl Render for Pane {
                         .overflow_hidden()
                         .when(split, |d| d.border_l_1().border_color(cx.palette().line))
                         .children(self.terminal.clone());
+                    let why = self
+                        .current()
+                        .and_then(|l| l.terminal_error.as_ref())
+                        .map(|(text, _)| text.clone());
                     let status = if owner.detached {
-                        Some(
-                            "Transcript paused after a session change, rewind or read error. Native can only resume the original saved session.",
-                        )
-                    } else if owner.ready && !owner.recorded {
-                        Some(
-                            "No new records yet. Check that Claude saves the transcript before exiting. Native starts fresh without a saved session.",
-                        )
+                        Some("Transcript paused. Exit the agent in its terminal to resume the original saved session.".to_owned())
                     } else {
-                        None
+                        why
                     };
                     return pane
                         .when_some(status, |d, text| {
@@ -575,11 +573,7 @@ impl Render for Pane {
                                 div()
                                     .px(px(12.))
                                     .t12()
-                                    .text_color(if owner.detached {
-                                        cx.palette().fault
-                                    } else {
-                                        cx.palette().text_2
-                                    })
+                                    .text_color(cx.palette().fault)
                                     .debug_selector(|| "transcript status".into())
                                     .child(text),
                             )

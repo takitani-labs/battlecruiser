@@ -76,7 +76,7 @@ impl Run {
         self.live.interactive.is_some() || self.working()
     }
 
-    fn working(&self) -> bool {
+    pub(super) fn working(&self) -> bool {
         self.turn.is_some() || !self.live.asks.is_empty() || !self.background.is_empty()
     }
 
@@ -537,6 +537,9 @@ impl Run {
                     )?;
                 if taken {
                     // Each of the two threads would go on with what was said in the other.
+                    if self.live.interactive.is_some() {
+                        return self.detach_terminal(c);
+                    }
                     let message =
                         "It opened the conversation of another thread. Send your message again.";
                     let message = message.into();

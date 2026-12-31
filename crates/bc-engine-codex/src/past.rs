@@ -152,25 +152,28 @@ fn rollouts(home: &Path, list: &mut Listing) -> Vec<PathBuf> {
     files.collect()
 }
 
-fn id(path: &Path) -> Option<&str> {
+pub(crate) fn id(path: &Path) -> Option<&str> {
     let name = path.file_name()?.to_str()?;
     let name = name.strip_prefix("rollout-")?.strip_suffix(".jsonl")?;
     let id = name.get(name.len().checked_sub(36)?..)?;
     id.parse::<RequestId>().is_ok().then_some(id)
 }
 
-/// By the ids.
-fn index(home: &Path, list: &mut Listing) -> HashMap<String, Known> {
-    let mut index = HashMap::new();
+pub(crate) fn state(home: &Path) -> Option<PathBuf> {
     let number = |path: &PathBuf| {
         let name = path.file_name()?.to_str()?;
         let number = name.strip_prefix("state_")?.strip_suffix(".sqlite")?;
         number.parse::<u32>().ok()
     };
-    if let Some(path) = entries(home)
+    entries(home)
         .filter(|p| number(p).is_some())
         .max_by_key(number)
-    {
+}
+
+/// By the ids.
+fn index(home: &Path, list: &mut Listing) -> HashMap<String, Known> {
+    let mut index = HashMap::new();
+    if let Some(path) = state(home) {
         match rows(&path) {
             Ok(rows) => index.extend(rows),
             Err(e) => list.failed(&path, e),
@@ -287,7 +290,7 @@ fn said(line: &Value) -> Option<String> {
     }
 }
 
-fn millis(time: SystemTime) -> Millis {
+pub(crate) fn millis(time: SystemTime) -> Millis {
     let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
     since.as_millis().try_into().unwrap_or(Millis::MAX)
 }

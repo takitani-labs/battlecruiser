@@ -236,6 +236,10 @@ pub fn files(_: i32) -> Vec<PathBuf> {
     vec![]
 }
 
+pub fn writers(_: i32, _: impl Fn(&Path) -> bool) -> Vec<(PathBuf, (u64, u64))> {
+    vec![]
+}
+
 fn snapshot(mut each: impl FnMut(i32, i32)) {
     let all = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if all == INVALID_HANDLE_VALUE {

@@ -3,6 +3,7 @@ use bc_proto::*;
 use serde_json::Value;
 use std::{fs, os::unix::fs::symlink};
 
+mod interactive;
 mod past;
 mod subagents;
 
@@ -280,5 +281,164 @@ fn commands_use_the_selected_program_and_folder_without_sending_a_prompt() {
             home.path("project").to_str().unwrap()
         );
     }
+    home.stop(true);
+}
+
+fn terminals(home: &mut Home) -> Window {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let mut cmd = crate::terminal::with_shells(home);
+    cmd.env("BATTLECRUISER_CLAUDE", "none");
+    for (engine, program, _) in AGENTS {
+        let path = home.path(&format!("terminal {engine}"));
+        fs::write(
+            &path,
+            format!(
+                r#"#!/bin/sh
+set -eu
+if ! test -t 0; then exec "$HOME/bin/{program}" "$@"; fi
+test -t 0 && test -t 1 && test -t 2
+test "$PWD" = "$HOME/project"
+printf '%s\n' "$@" > "$HOME/args-{program}"
+if test -f "$HOME/prompt"; then
+  read -r prompt
+  test "$prompt" = hello
+  touch "$HOME/typed"
+  while ! test -f "$HOME/writer"; do sleep 0.02; done
+  exec 3>>"$HOME/writer"
+fi
+exec sleep 60
+"#
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        cmd.env(format!("BATTLECRUISER_{}", engine.to_uppercase()), path);
+    }
+    home.spawn(cmd)
+}
+
+#[test]
+fn every_agent_opens_a_real_terminal_and_can_give_an_unused_thread_back_to_native() {
+    use bc_proto::terminal::{Call as Pty, Size};
+    let mut home = home("work");
+    let mut w = terminals(&mut home);
+    let project = w.project(&home);
+    for (account, (engine, program, _)) in (1..).zip(AGENTS) {
+        let Reply::Thread(thread) = w.call(Call::Interact {
+            place: Place::NewIn(project),
+            config: config(account),
+            worktree: false,
+        }) else {
+            panic!()
+        };
+        let mut t = w.open(thread);
+        w.fold(&mut t, |t| t.live.interactive.is_none_or(|o| o.ready));
+        let owner = t
+            .live
+            .interactive
+            .unwrap_or_else(|| panic!("{engine}: {t:?}"));
+        let file = home.path(&format!("args-{program}"));
+        let args = until(WAIT, || {
+            fs::read_to_string(&file).ok().filter(|s| !s.is_empty())
+        });
+        assert!(
+            !args
+                .lines()
+                .any(|s| matches!(s, "acp" | "--acp" | "stdio" | "-p" | "--prompt")),
+            "{engine}"
+        );
+        w.call(Call::AgentTerminal {
+            instance: owner.instance,
+            call: Pty::Show(Size {
+                columns: 80,
+                rows: 24,
+            }),
+        });
+        assert_eq!(
+            w.call(Call::ReturnToNative {
+                instance: owner.instance
+            }),
+            Reply::Done,
+            "{engine}"
+        );
+        let mut t = w.open(thread);
+        w.fold(&mut t, |t| t.live.interactive.is_none());
+        assert!(
+            t.page.turns.is_empty() && t.page.items.is_empty(),
+            "{engine}: {t:?}"
+        );
+    }
+    home.stop(true);
+}
+
+#[test]
+fn switching_grok_to_native_waits_for_the_last_record_and_resumes_by_id() {
+    use bc_proto::terminal::{Call as Pty, Size};
+    let mut home = home("resume");
+    let mut w = terminals(&mut home);
+    let project = w.project(&home);
+    let Reply::Thread(thread) = w.call(Call::Interact {
+        place: Place::NewIn(project),
+        config: config(2),
+        worktree: false,
+    }) else {
+        panic!()
+    };
+    let mut t = w.open(thread);
+    w.fold(&mut t, |t| t.live.interactive.is_some_and(|o| o.ready));
+    let instance = t.live.interactive.unwrap().instance;
+    w.call(Call::AgentTerminal {
+        instance,
+        call: Pty::Show(Size {
+            columns: 80,
+            rows: 24,
+        }),
+    });
+    let id = until(WAIT, || {
+        let args = fs::read_to_string(home.path("args-grok")).ok()?;
+        args.lines()
+            .skip_while(|a| *a != "--session-id")
+            .nth(1)
+            .map(str::to_owned)
+    });
+    let dir = home.path(&format!(".grok/sessions/example/{id}"));
+    fs::create_dir_all(&dir).unwrap();
+    let summary = serde_json::json!({"info":{"cwd":home.path("project"),"id":id}});
+    fs::write(dir.join("summary.json"), summary.to_string()).unwrap();
+    let path = dir.join("updates.jsonl");
+    let records = format!(
+        r#"{{"method":"session/update","params":{{"sessionId":"{id}","update":{{"sessionUpdate":"user_message_chunk","content":{{"text":"m1"}}}}}}}}
+{{"method":"session/update","params":{{"sessionId":"{id}","update":{{"sessionUpdate":"agent_message_chunk","content":{{"text":"One."}}}}}}}}
+{{"method":"_x.ai/session/update","params":{{"sessionId":"{id}","update":{{"sessionUpdate":"turn_completed","stop_reason":"end_turn"}}}}}}
+"#
+    );
+    fs::write(&path, &records[..records.len() - 4]).unwrap();
+    let mut t = w.open(thread);
+    w.fold(&mut t, |t| !t.page.turns.is_empty());
+    assert_eq!(
+        w.result(Call::ReturnToNative { instance })
+            .unwrap_err()
+            .code,
+        ErrorCode::Busy
+    );
+    use std::io::Write as _;
+    fs::OpenOptions::new()
+        .append(true)
+        .open(path)
+        .unwrap()
+        .write_all(&records.as_bytes()[records.len() - 4..])
+        .unwrap();
+    let t = ended(&mut w, thread, 1);
+    assert_eq!(super::text(&t), "One.");
+    assert_eq!(w.call(Call::ReturnToNative { instance }), Reply::Done);
+    assert_eq!(w.call(send(2, 2)), Reply::Done);
+    assert_eq!(outcome(&ended(&mut w, thread, 2)), &Outcome::Completed);
+    let calls = told(&home, "grok");
+    let prompt = calls
+        .iter()
+        .find(|c| c["method"] == "session/prompt")
+        .unwrap();
+    assert_eq!(prompt["params"]["sessionId"], id);
     home.stop(true);
 }

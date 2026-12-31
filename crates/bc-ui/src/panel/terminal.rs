@@ -265,7 +265,7 @@ impl Terminal {
         if self.instance.is_some() {
             return match &self.state {
                 State::None | State::Failed(_) => Some((
-                    "Claude terminal unavailable",
+                    "Agent terminal unavailable",
                     "Reconnect to the running terminal.",
                     Some("Reconnect"),
                 )),
@@ -336,13 +336,13 @@ impl Terminal {
     fn says(&self) -> Option<SharedString> {
         let below = self.place.get().below();
         match (&self.state, &self.notice) {
-            (State::Ended, _) if self.instance.is_some() => Some("Claude Code exited.".into()),
+            (State::Ended, _) if self.instance.is_some() => Some("The agent exited.".into()),
             (State::Ended, _) => Some("The shell ended.".into()),
             _ if self.asked.is_some() => Some("A program runs in it. Once more ends both.".into()),
             (_, Some(notice)) => Some(notice.clone()),
-            _ if self.instance.is_some() && below == 0 => Some(
-                "Use /exit to return to Native. Changing sessions stops transcript updates.".into(),
-            ),
+            _ if self.instance.is_some() && below == 0 => {
+                Some("Click Native to continue this session after the agent finishes.".into())
+            }
             _ => (below > 0).then(|| format!("{} below", counted(below, "line")).into()),
         }
     }

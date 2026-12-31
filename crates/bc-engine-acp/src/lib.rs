@@ -7,6 +7,7 @@ mod catalog;
 mod commands;
 mod diff;
 mod failure;
+mod interactive;
 mod launch;
 mod options;
 mod past;
@@ -16,6 +17,7 @@ mod tools;
 mod words;
 
 use bc_engine::{Engine, list, nonempty, string};
+pub use interactive::{Journal, interactive};
 
 /// One engine for each agent, in the order to show them.
 pub fn engines() -> Vec<Box<dyn Engine>> {

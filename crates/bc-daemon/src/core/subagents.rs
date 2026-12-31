@@ -127,7 +127,8 @@ impl Core {
             | Call::Sessions
             | Call::Continue { .. }
             | Call::Interact { .. }
-            | Call::ClaudeTerminal { .. }
+            | Call::ReturnToNative { .. }
+            | Call::AgentTerminal { .. }
             | Call::Terminal { .. }
             | Call::Phone { .. }
             | Call::Away { .. } => Ok(true),

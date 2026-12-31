@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
-fn workspace(json: &str) -> Option<PathBuf> {
+pub(crate) fn workspace(json: &str) -> Option<PathBuf> {
     let uris = serde_json::from_str::<Vec<String>>(json).ok()?;
     let mut uri = uris
         .first()?

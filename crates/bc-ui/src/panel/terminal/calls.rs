@@ -18,7 +18,7 @@ impl Terminal {
         cx: &mut Context<Self>,
     ) -> impl Future<Output = Answered> + use<> {
         let call = match self.instance {
-            Some(instance) => Any::ClaudeTerminal { instance, call },
+            Some(instance) => Any::AgentTerminal { instance, call },
             None => Any::Terminal {
                 thread: self.id,
                 call,

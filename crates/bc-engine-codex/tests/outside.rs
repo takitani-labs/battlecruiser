@@ -165,6 +165,20 @@ fn a_command_shows_while_it_runs_and_once() {
 }
 
 #[test]
+fn concurrent_commands_follow_their_call_ids() {
+    let mut read = Read::new();
+    read.begin();
+    read.response(exec("first", "first"));
+    read.response(exec("second", "second"));
+    read.item(json!({"type":"WebSearch","id":"web","query":"lookup"}));
+    for (id, key) in [("second", 2), ("first", 1)] {
+        let mut item = command(&format!("exec-{id}"), id, 0);
+        item["call_id"] = id.into();
+        assert_eq!(row(&read.item(item)[0]).0, key);
+    }
+}
+
+#[test]
 fn a_script_without_a_command_leaves_no_row() {
     let mut read = Read::new();
     read.begin();

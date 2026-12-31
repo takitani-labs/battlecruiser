@@ -3,12 +3,14 @@ use super::shell::{self, Inside, Pty, Shell, Wire};
 use super::{Caller, Command, Commands, Left, Terminals, keys};
 use crate::core::{
     Client, Input, Start, error,
-    interactive::{Claim, News},
+    interactive::{Claim, News, busy},
 };
 use crate::handover::Fd;
-use bc_engine_claude::{Claude, Journal};
+use bc_engine::{Event, Launch};
+use bc_engine_claude::Claude;
+use bc_engine_codex::Codex;
 use bc_proto::RequestId;
-use bc_proto::terminal::{Call, Screen, Size, Update};
+use bc_proto::terminal::{Call, Input as KeyInput, Key, Screen, Size, Update};
 use bc_proto::{CallError, ErrorCode, Reply, ThreadId};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
@@ -29,8 +31,69 @@ const MAX_UNREAD: usize = 1024 * 1024;
 const MAX_REST: usize = 4 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
+enum Journal {
+    Codex(Box<bc_engine_codex::Journal>),
+    Acp(Box<bc_engine_acp::Journal>),
+    Claude(Box<bc_engine_claude::Journal>),
+}
+
+impl Journal {
+    fn restore<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+        // Old daemons wrote the Claude journal directly. An untagged variant loses
+        // JSON's conversion of numeric map keys in the other engines' live tool rows.
+        let value = serde_json::Value::deserialize(input)?;
+        if value.get("id").is_some() {
+            serde_json::from_value(value).map(Self::Claude)
+        } else {
+            serde_json::from_value(value)
+        }
+        .map_err(serde::de::Error::custom)
+    }
+
+    fn start(start: Start, terminals: &Terminals) -> Result<(Launch, Self), String> {
+        let env = std::env::vars_os()
+            .filter(|(name, _)| {
+                !super::OTHERS
+                    .iter()
+                    .any(|prefix| name.as_encoded_bytes().starts_with(prefix.as_bytes()))
+            })
+            .collect();
+        let engine = start.engine.clone();
+        let spec = start.spec(env);
+        match engine.as_str() {
+            "claude" => {
+                let homes = crate::hub::claude_homes(&terminals.in_use.borrow());
+                let (launch, journal) = Claude::interactive_in(spec, &homes)?;
+                Ok((launch, Self::Claude(Box::new(journal))))
+            }
+            "codex" => Codex::interactive(spec)
+                .map(|(launch, journal)| (launch, Self::Codex(Box::new(journal)))),
+            _ => bc_engine_acp::interactive(&engine, spec)
+                .map(|(launch, journal)| (launch, Self::Acp(Box::new(journal)))),
+        }
+    }
+
+    fn unfinished(&self) -> bool {
+        match self {
+            Self::Claude(journal) => journal.unfinished(),
+            Self::Codex(journal) => journal.unfinished(),
+            Self::Acp(journal) => journal.unfinished(),
+        }
+    }
+
+    fn drain(&mut self, pid: i32, last: bool, tell: impl FnMut(Vec<Event>)) -> io::Result<bool> {
+        match self {
+            Self::Claude(journal) => journal.drain(last, tell),
+            Self::Codex(journal) => journal.drain(pid, last, tell),
+            Self::Acp(journal) => journal.drain(pid, last, tell),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
 pub(super) struct Follow {
     instance: RequestId,
+    #[serde(deserialize_with = "Journal::restore")]
     journal: Journal,
     #[serde(default)]
     detached: bool,
@@ -38,59 +101,233 @@ pub(super) struct Follow {
     other: Option<String>,
     #[serde(default)]
     switching: bool,
+    #[serde(default = "InputState::unknown")]
+    keys: InputState,
+    #[serde(default)]
+    fresh: bool,
+    #[serde(skip)]
+    behind: bool,
+}
+
+// A key can reach the process well before the first record of its turn.
+#[derive(Default, Serialize, Deserialize)]
+struct InputState {
+    submitted: u32,
+    draft: bool,
+    uncertain: bool,
+    #[serde(default)]
+    command: bool,
+    #[serde(default)]
+    confirmation: bool,
+    #[serde(skip)]
+    warned: Option<Client>,
+}
+
+impl InputState {
+    fn unknown() -> Self {
+        Self {
+            uncertain: true,
+            ..Self::default()
+        }
+    }
+
+    fn typed(&mut self, input: &KeyInput) {
+        match input {
+            KeyInput::Text(s) | KeyInput::Paste(s) if !s.is_empty() => {
+                self.confirmation = !self.draft && matches!(s.as_str(), "y" | "n" | "Y" | "N");
+                if !self.draft {
+                    self.command = s.starts_with('/');
+                }
+                self.draft = true;
+            }
+            KeyInput::Key {
+                key: Key::Enter,
+                mods,
+            } if !mods.alt && !mods.shift => {
+                // Local commands and confirmations may leave no user message.
+                if std::mem::take(&mut self.draft) && !self.command && !self.confirmation {
+                    self.submitted = self.submitted.saturating_add(1);
+                    self.uncertain = false;
+                } else {
+                    // A recalled prompt, a menu choice, or the answer to a permission request.
+                    self.uncertain = true;
+                }
+            }
+            KeyInput::Key {
+                key:
+                    Key::Up
+                    | Key::Down
+                    | Key::Tab
+                    | Key::Backspace
+                    | Key::Delete
+                    | Key::Char(_)
+                    | Key::Escape,
+                ..
+            } => {
+                self.uncertain = true;
+            }
+            _ => return,
+        }
+        self.warned = None;
+    }
+
+    fn recorded(&mut self, event: &Event) {
+        match event {
+            Event::Item {
+                parent: None,
+                content: bc_proto::Content::User(_),
+                ..
+            } => {
+                if self.submitted != 0 {
+                    self.submitted -= 1;
+                } else if !self.draft {
+                    self.uncertain = false;
+                }
+            }
+            Event::TurnStarted { .. } | Event::TurnEnded(_) => self.warned = None,
+            _ => {}
+        }
+    }
 }
 
 impl Follow {
-    async fn read(&mut self, terminals: &Terminals, id: ThreadId, pid: i32, last: bool) {
+    // A detached terminal can move on to yet another running session.
+    fn session_change(&mut self, terminals: &Terminals, pid: i32) -> Option<News> {
+        let other = match &self.journal {
+            Journal::Claude(journal) => {
+                let current = journal.current(pid)?;
+                (current != journal.id()).then_some(current)
+            }
+            _ if !self.detached => return None,
+            Journal::Codex(journal) => journal.switched(pid),
+            Journal::Acp(journal) => journal.switched(pid),
+        };
+        if self.other == other {
+            return None;
+        }
+        self.other = other;
+        let claim = self.other.as_ref().map(|session| {
+            let homes = match &self.journal {
+                Journal::Claude(journal) => {
+                    let homes = crate::hub::claude_homes(&terminals.in_use.borrow());
+                    Claude::shared(journal.home(), &homes)
+                }
+                _ => vec![],
+            };
+            Claim {
+                session: session.clone(),
+                homes,
+            }
+        });
+        Some(News::Switched(claim))
+    }
+
+    async fn read(&mut self, terminals: &Terminals, id: ThreadId, pid: i32, last: bool) -> bool {
         let hub = &terminals.hub;
         let instance = self.instance;
         let send = |news| hub.send(Input::Interactive(id, instance, news).into());
-        // Even after detaching, /resume can move the same process to yet another live thread.
-        if !last && let Some(current) = self.journal.current(pid) {
-            let other = (current != self.journal.id()).then_some(current);
-            if other != self.other {
-                self.other = other;
-                let claim = self.other.as_ref().map(|session| {
-                    let homes = crate::hub::claude_homes(&terminals.in_use.borrow());
-                    Claim {
-                        session: session.clone(),
-                        homes: Claude::shared(self.journal.home(), &homes),
-                    }
-                });
-                let _ = send(News::Switched(claim)).await;
-            }
+        if !last && let Some(news) = self.session_change(terminals, pid) {
+            let _ = send(news).await;
         }
         if self.detached {
-            return;
+            return false;
         }
+        let mut changed = false;
         let mut finish = last || self.switching;
         self.switching |= self.other.is_some();
         loop {
             let mut events = vec![];
             let result = catch_unwind(AssertUnwindSafe(|| {
-                self.journal.drain(finish, |batch| events.push(batch))
+                self.journal.drain(pid, finish, |batch| events.push(batch))
             }));
             for batch in events {
+                changed = true;
+                self.fresh = false;
+                for event in &batch {
+                    self.keys.recorded(event);
+                }
                 let _ = send(News::Records(batch)).await;
             }
+            self.behind = matches!(result, Ok(Ok(true)));
             match result {
                 Ok(Ok(true)) if finish => continue,
-                Ok(Ok(_)) if !self.switching => return,
+                Ok(Ok(_)) if !self.switching => return changed,
                 // Give an unfinished original record one more poll before the final drain.
-                Ok(Ok(_)) if !finish && self.journal.unfinished() => return,
+                Ok(Ok(_)) if !finish && self.journal.unfinished() => return changed,
                 Ok(Ok(_)) if !finish => finish = true,
                 _ => {
                     self.detached = true;
+                    if !last && let Some(news) = self.session_change(terminals, pid) {
+                        let _ = send(news).await;
+                    }
                     let _ = send(News::Detached).await;
-                    return;
+                    return true;
                 }
             }
         }
     }
+
+    async fn can_return(
+        &mut self,
+        terminals: &Terminals,
+        id: ThreadId,
+        pid: i32,
+        client: Client,
+    ) -> Result<(), CallError> {
+        self.read(terminals, id, pid, false).await;
+        if self.switching || self.detached {
+            return Err(busy(
+                "The transcript is no longer connected. Exit the agent in its terminal.",
+            ));
+        }
+        if self.behind || self.journal.unfinished() {
+            return Err(busy(
+                "The transcript is catching up. Try Native again in a moment.",
+            ));
+        }
+        if self.keys.submitted != 0 || self.keys.draft && !self.keys.uncertain {
+            return Err(busy(
+                "The terminal has input that the agent has not saved. Finish the message or wait for it to appear in Split.",
+            ));
+        }
+        // This follows the last batch on the same channel. No key is delivered while we wait.
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        let check = Input::Interactive(id, self.instance, News::CanReturn(reply));
+        terminals
+            .hub
+            .send(check.into())
+            .await
+            .map_err(|_| error(ErrorCode::Gone))?;
+        answer.await.map_err(|_| error(ErrorCode::Gone))??;
+        if self.read(terminals, id, pid, false).await
+            || self.behind
+            || self.journal.unfinished()
+            || self.switching
+            || self.detached
+        {
+            return Err(busy(
+                "The session is changing. Try Native again in a moment.",
+            ));
+        }
+        let confirm =
+            matches!(&self.journal, Journal::Acp(journal) if journal.needs_confirmation());
+        if (self.keys.uncertain || confirm) && self.keys.warned.replace(client) != Some(client) {
+            if confirm {
+                return Err(busy(
+                    "Gemini may still be working. Check the terminal and select Native again only if Gemini has finished and the prompt is empty.",
+                ));
+            }
+            return Err(busy(
+                "Check the terminal prompt. Select Native again to discard any unsaved input.",
+            ));
+        }
+        Ok(())
+    }
 }
 
 struct Session {
-    claude: Option<Box<Follow>>,
+    agent: Option<Box<Follow>>,
+    returning: Option<Caller>,
     failure: Option<String>,
     pty: Pty,
     emulator: Emulator,
@@ -124,7 +361,7 @@ struct Viewer {
 
 pub enum Begin {
     New(Inside, Size),
-    Claude(Inside, Size, RequestId, Box<Start>),
+    Agent(Inside, Size, RequestId, Box<Start>),
     /// From the daemon before this one.
     Taken(Box<Left>),
 }
@@ -133,8 +370,8 @@ impl Begin {
     pub(super) fn instance(&self) -> Option<RequestId> {
         match self {
             Self::New(..) => None,
-            Self::Claude(_, _, instance, _) => Some(*instance),
-            Self::Taken(left) => left.claude.as_ref().map(|f| f.instance),
+            Self::Agent(_, _, instance, _) => Some(*instance),
+            Self::Taken(left) => left.agent.as_ref().map(|f| f.instance),
         }
     }
 }
@@ -170,7 +407,7 @@ pub fn run(
                     };
                     Ok((shell, emulator, VecDeque::new(), false, None))
                 }
-                Begin::Claude(inside, size, instance, start) => {
+                Begin::Agent(inside, size, instance, start) => {
                     let problem = |message: String| CallError {
                         code: ErrorCode::Internal,
                         message,
@@ -180,17 +417,9 @@ pub fn run(
                     {
                         let _ = hub.send(Input::Head(id, head, true).into()).await;
                     }
-                    // The shell environment has already lost BATTLECRUISER_CLAUDE.
-                    let env = std::env::vars_os()
-                        .filter(|(name, _)| {
-                            !super::OTHERS.iter().any(|prefix| {
-                                name.as_encoded_bytes().starts_with(prefix.as_bytes())
-                            })
-                        })
-                        .collect();
-                    let homes = crate::hub::claude_homes(&terminals.in_use.borrow());
+                    let fresh = start.resume.is_none();
                     let (mut launch, journal) =
-                        Claude::interactive_in(start.spec(env), &homes).map_err(problem)?;
+                        Journal::start(*start, terminals).map_err(problem)?;
                     launch
                         .env
                         .push((bc_proto::home::THREAD_VAR.into(), id.0.to_string().into()));
@@ -209,6 +438,9 @@ pub fn run(
                         detached: false,
                         other: None,
                         switching: false,
+                        keys: InputState::default(),
+                        fresh,
+                        behind: false,
                     };
                     Ok((
                         shell,
@@ -218,20 +450,25 @@ pub fn run(
                         Some(Box::new(follow)),
                     ))
                 }
-                Begin::Taken(left) => {
+                Begin::Taken(mut left) => {
+                    if !left.used
+                        && let Some(agent) = &mut left.agent
+                    {
+                        agent.keys = InputState::default();
+                    }
                     let shell = Shell::take(left.pid, left.inside.take()).map_err(failed)?;
                     let emulator = Emulator::take(left.screen);
-                    Ok((shell, emulator, left.input.into(), left.used, left.claude))
+                    Ok((shell, emulator, left.input.into(), left.used, left.agent))
                 }
             }
         })?;
         Ok((runtime, begun))
     });
-    let (runtime, (mut shell, emulator, input, used, claude)) = match started {
+    let (runtime, (mut shell, emulator, input, used, agent)) = match started {
         Ok(started) => started,
         Err(error) => {
             if let Some(instance) = instance {
-                terminals.lock().claude.remove(&instance);
+                terminals.lock().agents.remove(&instance);
                 return news(instance, News::Ended(Some(error.message)));
             }
             return terminals.fail(id, commands, error);
@@ -244,7 +481,8 @@ pub fn run(
     }
     let pid = shell.process.id();
     let mut session = Session {
-        claude,
+        agent,
+        returning: None,
         failure: None,
         pty: pty.clone(),
         emulator,
@@ -274,12 +512,23 @@ pub fn run(
         }
         return;
     }
-    if let Some(mut follow) = session.claude.take() {
+    if let Some(mut follow) = session.agent.take() {
         let failure = session.failure.take();
+        let returning = session.returning.take();
         session.end();
         runtime.block_on(shell.end(pty));
-        runtime.block_on(follow.read(terminals, id, pid, true));
-        terminals.lock().claude.remove(&follow.instance);
+        // An unused CLI may not have created a session. Manual exits still check for a missing log.
+        if returning.is_none() || !follow.fresh {
+            runtime.block_on(follow.read(terminals, id, pid, true));
+        }
+        terminals.lock().agents.remove(&follow.instance);
+        if let Some(caller) = returning {
+            news(follow.instance, News::Returned);
+            if follow.detached {
+                return caller.reply(Err(busy("The terminal closed before the last records could be read. Check the saved conversation.")));
+            }
+            return caller.reply(Ok(Reply::Done));
+        }
         return news(follow.instance, News::Ended(failure));
     }
     if session.runs {
@@ -316,8 +565,33 @@ impl Session {
         let mut buf = vec![0; READ];
         let mut poll = Instant::now() + LOOK;
         while !self.ended {
+            if let Some(caller) = self.returning.take() {
+                let result = if !self.viewers.iter().any(|v| v.client == caller.client()) {
+                    Err(error(ErrorCode::Gone))
+                } else if !self.input.is_empty() {
+                    Err(busy(
+                        "The terminal is still receiving input. Try Native again in a moment.",
+                    ))
+                } else if let Some(agent) = &mut self.agent {
+                    agent
+                        .can_return(terminals, id, shell.process.id(), caller.client())
+                        .await
+                } else {
+                    Err(error(ErrorCode::Denied))
+                };
+                if let Err(why) = result {
+                    caller.reply(Err(why));
+                } else if !commands.is_empty() {
+                    caller.reply(Err(busy(
+                        "The terminal received another request. Try Native again.",
+                    )));
+                } else {
+                    self.returning = Some(caller);
+                    break;
+                }
+            }
             self.publish();
-            if let Some(follow) = &mut self.claude
+            if let Some(follow) = &mut self.agent
                 && poll <= Instant::now()
             {
                 follow.read(terminals, id, shell.process.id(), false).await;
@@ -331,7 +605,7 @@ impl Session {
                 self.runs = if told { runs } else { self.runs };
             }
             let mut wake = self.wake();
-            if self.claude.is_some() {
+            if self.agent.is_some() {
                 wake = Some(wake.map_or(poll, |at| at.min(poll)));
             }
             tokio::select! {
@@ -339,7 +613,7 @@ impl Session {
                 Some(command) = commands.recv() => self.obey(command),
                 status = shell.process.wait() => {
                     if let Ok(status) = status && !status.success() {
-                        self.failure = Some(format!("Claude Code exited with {status}."));
+                        self.failure = Some(format!("The agent exited with {status}."));
                     }
                     self.rest(&wire, &mut buf).await;
                     self.ended = true;
@@ -403,7 +677,7 @@ impl Session {
     }
 
     fn look_soon(&mut self) {
-        if self.claude.is_none() {
+        if self.agent.is_none() {
             self.look.get_or_insert_with(|| Instant::now() + LOOK);
         }
     }
@@ -456,6 +730,10 @@ impl Session {
     fn obey(&mut self, command: Command) {
         let (caller, call) = match command {
             Command::Call(caller, call) => (caller, call),
+            Command::Native(caller) => {
+                self.returning = Some(caller);
+                return;
+            }
             Command::Leave(client) => return self.close(client),
             Command::End => {
                 self.ended = true;
@@ -503,6 +781,9 @@ impl Session {
             }
             Call::Input(input) => {
                 self.look_soon();
+                if let Some(agent) = &mut self.agent {
+                    agent.keys.typed(&input);
+                }
                 let bytes = keys::bytes(input, self.emulator.mode());
                 self.used |= !bytes.is_empty();
                 self.input.extend(bytes);
@@ -537,7 +818,7 @@ impl Session {
         shell.process.leave();
         Left {
             thread,
-            claude: self.claude,
+            agent: self.agent,
             cwd: cwd.into(),
             pid,
             pty: Fd::leave(self.pty),

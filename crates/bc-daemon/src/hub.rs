@@ -438,7 +438,7 @@ impl Hub {
             }
             Out::Drop(id) => self.disconnect(id),
             Out::Interact(id, instance, start) => {
-                if let Err(why) = self.terminals.claude(id, instance, start) {
+                if let Err(why) = self.terminals.agent(id, instance, start) {
                     let news = crate::core::interactive::News::Ended(Some(why.message));
                     self.blocking(move || Some(Input::Interactive(id, instance, news)));
                 }

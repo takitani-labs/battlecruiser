@@ -452,11 +452,13 @@ impl Claude {
                 "Choose a valid Claude model, effort and permission mode in Native first.".into(),
             );
         }
+        let mode = if mode == "default" { "manual" } else { mode };
         let mut args: Vec<OsString> = vec!["--permission-mode".into(), mode.into()];
         choices(&mut args, &spec);
         let (journal, target) = crate::Journal::prepare(&spec, homes)?;
+        crate::trust::accept(&spec);
         if spec.resume.is_some() {
-            args.extend(["--resume".into(), target, "--allow-account-switch".into()]);
+            args.extend(["--resume".into(), target]);
         } else {
             args.extend(["--session-id".into(), target]);
         }

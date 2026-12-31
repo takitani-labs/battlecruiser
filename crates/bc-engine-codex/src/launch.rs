@@ -1,5 +1,5 @@
 use crate::{
-    Codex, list, nonempty,
+    Codex, Journal, list, nonempty,
     outside::Rollout,
     past::{self, Turns},
     protocol::{FULL, Start, Wire, shown},
@@ -233,23 +233,81 @@ impl Engine for Codex {
     }
 }
 
-/// How Codex runs with an account, what a session has to know of the places, and the command to sign in.
-fn launch(home: PathBuf, cwd: PathBuf, env: Env) -> Result<(Launch, Paths, String), Failure> {
-    let person = var(&env, "HOME").map(PathBuf::from);
+fn command(home: PathBuf, cwd: PathBuf, env: Env, args: Vec<OsString>) -> Result<Launch, Failure> {
     let program = find_program("codex", "BATTLECRUISER_CODEX", &[], &env)?;
-    let login = sign_in("CODEX_HOME", Some(&home), person.as_deref(), "codex login");
     // Codex takes keys and tokens from its variables, and those would pay instead of the account.
     let mut env = clean(env, &["CODEX_", "OPENAI_"]);
     env.push(("CODEX_HOME".into(), home.into_os_string()));
-    let launch = Launch {
+    Ok(Launch {
         program,
-        args: ["app-server", "-c", "analytics.enabled=false"]
-            .map(Into::into)
-            .into(),
-        cwd: cwd.clone(),
+        args,
+        cwd,
         env,
-    };
+    })
+}
+
+/// How Codex runs with an account, what a session has to know of the places, and the command to sign in.
+fn launch(home: PathBuf, cwd: PathBuf, env: Env) -> Result<(Launch, Paths, String), Failure> {
+    let person = var(&env, "HOME").map(PathBuf::from);
+    let login = sign_in("CODEX_HOME", Some(&home), person.as_deref(), "codex login");
+    let args = ["app-server", "-c", "analytics.enabled=false"].map(Into::into);
+    let launch = command(home, cwd.clone(), env, args.into())?;
     Ok((launch, Paths { cwd, person }, login))
+}
+
+impl Codex {
+    pub fn interactive(spec: Spec) -> Result<(Launch, Journal), String> {
+        if !spec.home.is_absolute() || !spec.home.is_dir() {
+            return Err("The Codex account folder is unavailable.".into());
+        }
+        if spec.copy_of.is_some() {
+            return Err("Finish copying this Codex session in Native first.".into());
+        }
+        if spec.mode.as_deref().is_some_and(|mode| mode != FULL)
+            || [&spec.model, &spec.effort].into_iter().flatten().any(|s| {
+                s.trim().is_empty() || s.starts_with('-') || s.chars().any(char::is_control)
+            })
+        {
+            return Err(
+                "Choose a valid Codex model, effort and permission mode in Native first.".into(),
+            );
+        }
+        let cwd = system::real(&spec.cwd)
+            .ok()
+            .filter(|path| path.is_dir() && spec.cwd.is_absolute())
+            .ok_or("The Codex workspace is unavailable.")?;
+        let project = cwd.to_str().ok_or("Codex needs a UTF-8 workspace path.")?;
+        // Codex splits override keys at every dot. Put the path in the TOML value instead.
+        let trust = format!(
+            r#"projects={{ {} = {{ trust_level = "trusted" }} }}"#,
+            Value::from(project)
+        );
+        let mut args: Vec<OsString> = vec![
+            "--no-daemon".into(),
+            "--cd".into(),
+            spec.cwd.clone().into_os_string(),
+            "--sandbox".into(),
+            "danger-full-access".into(),
+            "-c".into(),
+            "approval_policy={granular={sandbox_approval=false,rules=false,skill_approval=false,request_permissions=false,mcp_elicitations=true}}".into(),
+            "-c".into(),
+            trust.into(),
+        ];
+        if let Some(model) = &spec.model {
+            args.extend(["--model".into(), model.into()]);
+        }
+        if let Some(effort) = &spec.effort {
+            let setting = format!("model_reasoning_effort={}", Value::from(effort.as_str()));
+            args.extend(["-c".into(), setting.into()]);
+        }
+        let journal = Journal::prepare(&spec, cwd)?;
+        if let Some(id) = spec.resume {
+            args.extend(["resume".into(), id.into()]);
+        }
+        let launch = command(spec.home, spec.cwd, spec.env, args)
+            .map_err(|_| "Codex was not found. Check the executable for this account.")?;
+        Ok((launch, journal))
+    }
 }
 
 /// Every home there is, signed in or not. The default one is last.
@@ -324,7 +382,7 @@ fn elsewhere(id: &str, home: &Path, person: &Path) -> Option<PathBuf> {
 
 /// Codex keeps them by year, month and day, so the newest is found first. It can pack one that was not used for a week,
 /// and unpacks it when it goes on.
-fn conversation(home: &Path, id: &str) -> Option<PathBuf> {
+pub(crate) fn conversation(home: &Path, id: &str) -> Option<PathBuf> {
     let ending = format!("-{id}.jsonl");
     let mut folders = vec![(home.join("sessions"), 3)];
     while let Some((folder, below)) = folders.pop() {

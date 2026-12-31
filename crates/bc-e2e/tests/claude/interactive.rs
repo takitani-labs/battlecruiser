@@ -97,7 +97,7 @@ fn interactive_pty_survives_reload_and_drains_partial_jsonl_once() {
     let args = home.read("args");
     assert!(!args.contains("stream-json") && !args.lines().any(|a| a == "-p"));
     let instance = t.live.interactive.unwrap().instance;
-    let attach = Call::ClaudeTerminal {
+    let attach = Call::AgentTerminal {
         instance,
         call: Pty::Show(SIZE),
     };
@@ -105,6 +105,20 @@ fn interactive_pty_survives_reload_and_drains_partial_jsonl_once() {
         panic!()
     };
     assert!(format!("{screen:?}").contains("terminal only"));
+    assert_eq!(
+        w.result(Call::ReturnToNative { instance })
+            .unwrap_err()
+            .code,
+        ErrorCode::Busy
+    );
+    assert_eq!(
+        w.result(Call::ReturnToNative {
+            instance: RequestId::new_v4()
+        })
+        .unwrap_err()
+        .code,
+        ErrorCode::Gone
+    );
     assert_eq!(
         w.result(interact(Place::Thread(T))).unwrap_err().code,
         ErrorCode::Busy
@@ -144,7 +158,8 @@ fn interactive_pty_survives_reload_and_drains_partial_jsonl_once() {
             .any(|i| i.content == Content::Text("first answer".into())),
         "{t:?}"
     );
-    home.gate("leave");
+    assert_eq!(back.call(Call::ReturnToNative { instance }), Reply::Done);
+    let mut t = back.open(T);
     back.fold(&mut t, |t| t.live.interactive.is_none());
     assert_eq!(home.read("launches"), id);
     assert_eq!(back.result(attach).unwrap_err().code, ErrorCode::Gone);
@@ -172,6 +187,13 @@ fn interactive_starts_in_and_restores_the_threads_worktree() {
     w.fold(&mut t, |t| t.live.interactive.is_none());
     let tree = shell(&mut w).threads[0].worktree.clone().unwrap();
     assert_eq!(home.read("folders").trim(), tree.folder);
+    let config: serde_json::Value =
+        serde_json::from_str(&home.read(&format!("{WORK}/.claude.json"))).unwrap();
+    let repo = home.path("project").canonicalize().unwrap();
+    assert_eq!(
+        config["projects"],
+        serde_json::json!({ (repo.to_str().unwrap()): {"hasTrustDialogAccepted":true} })
+    );
     assert_eq!(w.call(Call::RemoveWorktree { thread: T }), Reply::Done);
     assert!(!Path::new(&tree.folder).exists());
     assert_eq!(w.call(interact(Place::Thread(T))), Reply::Thread(T));
@@ -424,5 +446,178 @@ fn a_background_session_prevents_launch_after_the_pty_exits() {
     fs::remove_file(metadata).unwrap();
     assert_eq!(w.call(send(3, 1)), Reply::Done);
     assert_eq!(outcome(&w.ended()), &Outcome::Completed);
+    home.stop(true);
+}
+
+#[test]
+fn an_earlier_prompt_cannot_clear_a_recalled_draft_and_help_does_not_trap_it() {
+    use bc_proto::terminal::{Input, Key};
+    let script = r#"#!/bin/sh
+set -eu
+while [ "$1" != --session-id ]; do shift; done
+dir="$CLAUDE_CONFIG_DIR/projects/$(printf %s "$PWD" | tr -c 'a-zA-Z0-9' '-')"
+mkdir -p "$dir"
+read -r prompt
+while [ ! -f save ]; do sleep 0.05; done
+cat >> "$dir/$2.jsonl" <<'EOF'
+{"type":"user","message":{"content":"first"}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"}}
+{"type":"system","subtype":"turn_duration"}
+EOF
+exec sleep 60
+"#;
+    let (mut home, mut w) = setup(script, false);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| t.live.interactive.is_some_and(|o| o.ready));
+    let instance = t.live.interactive.unwrap().instance;
+    let back = || Call::ReturnToNative { instance };
+    let terminal = |call| Call::AgentTerminal { instance, call };
+    let input = |input| terminal(Pty::Input(input));
+    let key = |key| {
+        input(Input::Key {
+            key,
+            mods: Default::default(),
+        })
+    };
+    w.call(terminal(Pty::Show(SIZE)));
+    w.call(input(Input::Text("first".into())));
+    w.call(key(Key::Enter));
+    w.call(key(Key::Up));
+    home.gate("save");
+    w.fold(&mut t, |t| {
+        t.page.turns.first().is_some_and(|turn| turn.end.is_some())
+    });
+    assert!(w.result(back()).unwrap_err().message.contains("discard"));
+    w.call(key(Key::Escape));
+    w.call(input(Input::Text("/help".into())));
+    w.call(key(Key::Enter));
+    until(WAIT, || {
+        w.result(back())
+            .unwrap_err()
+            .message
+            .contains("discard")
+            .then_some(())
+    });
+    assert_eq!(w.call(back()), Reply::Done);
+    home.stop(true);
+}
+
+#[test]
+fn native_keeps_queued_prompts_and_unsaved_input_in_the_terminal() {
+    use bc_proto::terminal::{Input, Key};
+    let script = r#"#!/bin/sh
+set -eu
+while [ "$1" != --session-id ]; do shift; done
+dir="$CLAUDE_CONFIG_DIR/projects/$(printf %s "$PWD" | tr -c 'a-zA-Z0-9' '-')"
+mkdir -p "$dir"
+file="$dir/$2.jsonl"
+for n in first second; do
+  read -r prompt
+  test "$prompt" = "$n"
+  while [ ! -f "$n" ]; do sleep 0.05; done
+  printf '{"type":"user","message":{"content":"%s"}}\n' "$n" >> "$file"
+  echo '{"type":"assistant","message":{"content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"}}' >> "$file"
+  echo '{"type":"system","subtype":"turn_duration"}' >> "$file"
+done
+read -r rest
+"#;
+    let (mut home, mut w) = setup(script, false);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| t.live.interactive.is_some_and(|o| o.ready));
+    let instance = t.live.interactive.unwrap().instance;
+    let back = || Call::ReturnToNative { instance };
+    let terminal = |call| Call::AgentTerminal { instance, call };
+    let input = |input| terminal(Pty::Input(input));
+    let key = |key| {
+        input(Input::Key {
+            key,
+            mods: Default::default(),
+        })
+    };
+    w.call(terminal(Pty::Show(SIZE)));
+    for prompt in ["first", "second"] {
+        w.call(input(Input::Text(prompt.into())));
+        w.call(key(Key::Enter));
+    }
+    home.gate("first");
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| {
+        t.page.turns.first().is_some_and(|turn| turn.end.is_some())
+    });
+    assert_eq!(w.result(back()).unwrap_err().code, ErrorCode::Busy);
+    w.call(input(Input::Paste("x".into())));
+    home.gate("second");
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| {
+        t.page.turns.get(1).is_some_and(|turn| turn.end.is_some())
+    });
+    assert_eq!(users(&t), ["first", "second"]);
+    assert_eq!(w.result(back()).unwrap_err().code, ErrorCode::Busy);
+    w.call(key(Key::Backspace));
+    w.call(key(Key::Up));
+    until(WAIT, || {
+        w.result(back())
+            .unwrap_err()
+            .message
+            .contains("discard")
+            .then_some(())
+    });
+    assert_eq!(w.call(back()), Reply::Done);
+    assert!(w.open(T).live.interactive.is_none());
+    home.stop(true);
+}
+
+#[test]
+fn the_native_button_waits_for_a_saved_turn_then_resumes_the_same_session() {
+    let script = r#"
+while [ "$1" != --resume ]; do shift; done
+id=$2
+printf '%s' "$id" > "$HOME/resumed"
+file="$dir/$id.jsonl"
+echo '{"type":"user","message":{"content":"the terminal prompt"}}' >> "$file"
+while [ ! -f finish ]; do sleep 0.05; done
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"saved reply"}],"stop_reason":"end_turn"}}' >> "$file"
+echo '{"type":"system","subtype":"turn_duration"}' >> "$file"
+exec sleep 60
+"#;
+    let (mut home, mut w) = native_then_pty(script);
+    assert_eq!(w.call(interact(Place::Thread(T))), Reply::Thread(T));
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| users(t).len() == 2);
+    assert_eq!(home.read("resumed"), NATIVE_ID);
+    let instance = t.live.interactive.unwrap().instance;
+    let back = Call::ReturnToNative { instance };
+    assert_eq!(
+        home.window().result(back.clone()).unwrap_err().code,
+        ErrorCode::Gone
+    );
+    w.call(Call::AgentTerminal {
+        instance,
+        call: Pty::Show(SIZE),
+    });
+    assert_eq!(w.result(back.clone()).unwrap_err().code, ErrorCode::Busy);
+    home.gate("finish");
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| t.page.turns[1].end.is_some());
+    assert_eq!(w.call(back), Reply::Done);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| t.live.interactive.is_none());
+    assert_eq!(users(&t), ["m1", "the terminal prompt"]);
+    assert!(
+        t.page
+            .items
+            .iter()
+            .any(|i| i.content == Content::Text("saved reply".into()))
+    );
+    assert_eq!(w.call(send(2, 1)), Reply::Done);
+    let t = w.ended();
+    assert_eq!(users(&t), ["m1", "the terminal prompt", "m2"]);
+    assert!(
+        home.read("native-args")
+            .lines()
+            .last()
+            .unwrap()
+            .contains(&format!("--resume {NATIVE_ID} "))
+    );
     home.stop(true);
 }

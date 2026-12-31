@@ -1,4 +1,4 @@
-//! Codex over `codex app-server`.
+//! Codex over `codex app-server` and interactive session rollouts.
 
 mod agents;
 mod asks;
@@ -6,6 +6,7 @@ mod changes;
 mod command;
 mod commands;
 mod failure;
+mod interactive;
 mod items;
 mod launch;
 mod messages;
@@ -17,5 +18,6 @@ mod running;
 mod tools;
 
 use bc_engine::{list, nonempty, string};
+pub use interactive::Journal;
 
 pub struct Codex;

@@ -40,7 +40,7 @@ pub const fn about(feature: Feature) -> About {
         },
         Feature::Terminal => tab(
             terminal::ABOUT,
-            "A shell in each thread's folder. Claude Code also offers Terminal and Split in a separate terminal. Exit Claude before turning this off. Turning it off ends open shells.",
+            "Open a shell in each thread or run the agent in Terminal or Split. Return to Native before turning this off. Turning it off ends open shells.",
         ),
         Feature::Changes => tab(
             changes::ABOUT,

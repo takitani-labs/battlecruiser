@@ -124,9 +124,14 @@ async fn client(
             message(&mut reader, &mut buf, false).await
         {
             // Past the hub, which can wait for the disk.
-            if let Call::ClaudeTerminal { instance, call } = call {
+            if let Call::ReturnToNative { instance } = call {
                 let caller = Caller::new(Token(id, call_id), window.clone());
-                terminals.claude_call(caller, instance, call);
+                terminals.return_to_native(caller, instance);
+                continue;
+            }
+            if let Call::AgentTerminal { instance, call } = call {
+                let caller = Caller::new(Token(id, call_id), window.clone());
+                terminals.agent_call(caller, instance, call);
                 continue;
             }
             if let Call::Terminal { thread, call } = call {

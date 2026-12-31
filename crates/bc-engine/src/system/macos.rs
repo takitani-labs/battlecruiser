@@ -2,7 +2,7 @@ use crate::Env;
 use libc::{c_int, c_void, pid_t};
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// From `sys/proc_info.h`, where the `libc` crate has gaps.
@@ -12,7 +12,8 @@ const PROC_PIDFDVNODEPATHINFO: c_int = 2;
 #[repr(C)]
 struct VnodeFdInfoWithPath {
     /// `proc_fileinfo`.
-    _file: [u64; 3],
+    flags: u32,
+    _file: [u32; 5],
     vnode: libc::vnode_info_path,
 }
 
@@ -94,7 +95,7 @@ pub fn cwd(pid: i32) -> Option<PathBuf> {
     path(&info.pvi_cdir)
 }
 
-fn file(pid: i32, fd: i32) -> Option<PathBuf> {
+fn file(pid: i32, fd: i32) -> Option<VnodeFdInfoWithPath> {
     let mut info = std::mem::MaybeUninit::<VnodeFdInfoWithPath>::zeroed();
     let size = size_of::<VnodeFdInfoWithPath>() as c_int;
     let to = info.as_mut_ptr().cast();
@@ -102,11 +103,10 @@ fn file(pid: i32, fd: i32) -> Option<PathBuf> {
     if got != size {
         return None;
     }
-    path(&unsafe { info.assume_init() }.vnode)
+    Some(unsafe { info.assume_init() })
 }
 
-/// What it has open that has a path, in any order.
-pub fn files(pid: i32) -> Vec<PathBuf> {
+fn descriptors(pid: i32) -> impl Iterator<Item = VnodeFdInfoWithPath> {
     let list = |to: *mut c_void, size: usize| unsafe {
         libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, to, size as c_int)
     };
@@ -116,16 +116,34 @@ pub fn files(pid: i32) -> Vec<PathBuf> {
     let mut all = Vec::<libc::proc_fdinfo>::with_capacity(size / one + 32);
     let got = list(all.as_mut_ptr().cast(), all.capacity() * one);
     unsafe { all.set_len(usize::try_from(got).unwrap_or(0) / one) };
-    all.iter()
+    all.into_iter()
         .filter(|open| open.proc_fdtype == PROX_FDTYPE_VNODE)
-        .filter_map(|open| file(pid, open.proc_fd))
+        .filter_map(move |open| file(pid, open.proc_fd))
+}
+
+/// What it has open that has a path, in any order.
+pub fn files(pid: i32) -> Vec<PathBuf> {
+    descriptors(pid)
+        .filter_map(|info| path(&info.vnode))
+        .collect()
+}
+
+pub fn writers(pid: i32, wanted: impl Fn(&Path) -> bool) -> Vec<(PathBuf, (u64, u64))> {
+    const FWRITE: u32 = 2;
+    descriptors(pid)
+        .filter(|info| info.flags & FWRITE != 0)
+        .filter_map(|info| {
+            let path = path(&info.vnode)?;
+            let stat = info.vnode.vip_vi.vi_stat;
+            wanted(&path).then_some((path, (u64::from(stat.vst_dev), stat.vst_ino)))
+        })
         .collect()
 }
 
 /// Where to look at the terminal that it has open as `fd`. To look at any other file can take forever, for example over
 /// a network.
 pub fn terminal(pid: i32, fd: i32) -> Option<PathBuf> {
-    file(pid, fd).filter(|path| {
+    path(&file(pid, fd)?.vnode).filter(|path| {
         path.to_str()
             .is_some_and(|path| path.starts_with("/dev/ttys"))
     })
@@ -166,9 +184,16 @@ pub fn second() -> u64 {
     1_000_000
 }
 
+pub fn at(time: SystemTime) -> Option<u64> {
+    time.duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_micros()
+        .try_into()
+        .ok()
+}
+
 pub fn now() -> u64 {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH);
-    now.map_or(0, |now| now.as_micros() as u64)
+    at(SystemTime::now()).unwrap_or(0)
 }
 
 /// The process that leads the session of the terminal with this device number.

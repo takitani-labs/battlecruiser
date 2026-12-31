@@ -20,7 +20,8 @@ impl Core {
         {
             return Ok(Err(CallError {
                 code: ErrorCode::Denied,
-                message: "Exit Claude Code in its terminal before turning off Terminal.".into(),
+                message: "Return all interactive agents to Native before turning off Terminal."
+                    .into(),
             }));
         }
         if feature == Feature::Terminal

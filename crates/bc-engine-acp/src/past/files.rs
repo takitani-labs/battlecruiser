@@ -140,7 +140,7 @@ fn gemini(path: &Path, root: &str, only: Option<&str>) -> io::Result<Option<Past
 }
 
 /// What the person wrote, if this message of Gemini is that.
-fn typed(message: &Value) -> Option<String> {
+pub(crate) fn typed(message: &Value) -> Option<String> {
     if message["type"] != "user" {
         return None;
     }

@@ -269,7 +269,7 @@ fn calls() -> Vec<(Call, bool)> {
     };
     let path = String::from("/");
     let shell = |call| Call::Terminal { thread, call };
-    let claude = |call| Call::ClaudeTerminal {
+    let agent = |call| Call::AgentTerminal {
         instance: request,
         call,
     };
@@ -542,8 +542,9 @@ fn calls() -> Vec<(Call, bool)> {
             },
             false,
         ),
-        (claude(Terminal::Show(size)), false),
-        (claude(Terminal::Input(Input::Text("x".into()))), false),
+        (Call::ReturnToNative { instance: request }, false),
+        (agent(Terminal::Show(size)), false),
+        (agent(Terminal::Input(Input::Text("x".into()))), false),
         (shell(Terminal::Open(size)), false),
         (shell(Terminal::Show(size)), false),
         (shell(Terminal::Next), false),

@@ -1339,7 +1339,7 @@ fn interactive_pty_blocks_clear_even_without_a_shell() {
     let (tell, mut commands) = unbounded_channel();
     home.terminals
         .lock()
-        .claude
+        .agents
         .insert(RequestId::new_v4(), (T, tell));
     assert_eq!(home.busy(), [T]);
     assert!(!home.terminals.clear(&[T]));

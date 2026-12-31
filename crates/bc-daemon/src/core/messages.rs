@@ -129,7 +129,7 @@ impl Run {
         };
         if let Some(owner) = self.live.interactive {
             if c.stopping || !available || db::off(&c.db)?.contains(&Feature::Terminal) {
-                return self.terminal_ended(c, Some("Claude Code could not start. Check the account and Terminal setting, then try again.".into()));
+                return self.terminal_ended(c, Some("The agent could not start. Check the account and Terminal setting, then try again.".into()));
             }
             self.process = Process::Interactive;
             c.out

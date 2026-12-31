@@ -13,6 +13,12 @@ impl Pane {
         self.conversation(cx)?.live.interactive
     }
 
+    fn agent_working(&self, cx: &App) -> bool {
+        self.conversation(cx).is_some_and(|t| {
+            t.live.activity != bc_proto::Activity::Resting || !t.live.background.is_empty()
+        })
+    }
+
     pub(super) fn read_only(&self, cx: &App) -> bool {
         self.place()
             .is_some_and(|place| self.read_only_at(place, cx))
@@ -32,11 +38,12 @@ impl Pane {
                 || self
                     .config(cx)
                     .and_then(|config| store.account(config.account))
-                    .is_some_and(|account| account.engine == "claude" && account.in_use()))
+                    .is_some_and(|account| account.in_use()))
     }
 
     pub(super) fn sync_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.owner(cx).is_some() {
+            let working = self.agent_working(cx);
             if self.dictates_here() {
                 self.drop_dictation(cx);
             } else if self.is_dictating() {
@@ -46,6 +53,13 @@ impl Pane {
                 && let Some(local) = self.local.get_mut(&place)
             {
                 local.draft.hold = None;
+                if local
+                    .terminal_error
+                    .as_ref()
+                    .is_some_and(|(_, was_working)| working != *was_working)
+                {
+                    local.terminal_error = None;
+                }
             }
             if self.translates_here() {
                 self.translation = None;
@@ -57,6 +71,12 @@ impl Pane {
             .map(|owner| owner.instance);
         if instance == self.terminal.as_ref().and_then(|t| t.read(cx).instance) {
             return;
+        }
+        if let Some(place) = self.place()
+            && let Some(local) = self.local.get_mut(&place)
+        {
+            local.returning = None;
+            local.terminal_error = None;
         }
         if let Some(old) = self.terminal.take() {
             let focused = old.focus_handle(cx).is_focused(window);
@@ -91,13 +111,48 @@ impl Pane {
         }
     }
 
+    fn return_to_native(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(place) = self.place() else { return };
+        let Some(Interactive {
+            instance,
+            ready: true,
+            ..
+        }) = self.owner(cx)
+        else {
+            return;
+        };
+        let local = self.local.entry(place).or_default();
+        if local.returning.is_some() {
+            return;
+        }
+        local.returning = Some(instance);
+        local.terminal_error = None;
+        cx.notify();
+        let answer = self.call(Call::ReturnToNative { instance }, cx);
+        self.when_back(answer, window, cx, move |this, result, window, cx| {
+            let working = this.agent_working(cx);
+            if let Some(local) = this.local.get_mut(&place)
+                && local.returning == Some(instance)
+            {
+                local.returning = None;
+                local.terminal_error = result.err().map(|why| (why.to_string(), working));
+                if this.place() == Some(place) {
+                    this.focus_composer(window, cx);
+                }
+                cx.notify();
+            }
+        });
+    }
+
     fn choose_view(&mut self, split: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !self.store.read(cx).foreground || !self.offers_terminal(cx) {
             return;
         }
         let Some(place) = self.place() else { return };
         if self.owner(cx).is_some() {
-            self.local.entry(place).or_default().split = split;
+            let local = self.local.entry(place).or_default();
+            local.split = split;
+            local.terminal_error = None;
             self.focus_composer(window, cx);
             cx.notify();
             return;
@@ -157,8 +212,10 @@ impl Pane {
             return None;
         }
         let owner = self.owner(cx);
-        let split = self.current()?.split;
-        let waiting = owner.is_some_and(|o| !o.ready) || self.current()?.opening_terminal;
+        let local = self.current()?;
+        let split = local.split;
+        let opening = owner.is_some_and(|o| !o.ready) || local.opening_terminal;
+        let returning = local.returning.is_some();
         let p = cx.palette();
         let mut row = div()
             .w_full()
@@ -180,18 +237,23 @@ impl Pane {
                 .debug_selector(move || name.into())
                 .when(active, |d| d.bg(p.primary).text_color(p.on_primary))
                 .child(name)
-                .when_some(choice, |d, split| {
-                    d.on_click(
-                        cx.listener(move |this, _, window, cx| this.choose_view(split, window, cx)),
-                    )
+                .when(!opening && !returning && !active, |d| {
+                    d.on_click(cx.listener(move |this, _, window, cx| match choice {
+                        Some(split) => this.choose_view(split, window, cx),
+                        None => this.return_to_native(window, cx),
+                    }))
                 });
             row = row.child(crate::features::menu(button, Feature::Terminal));
         }
-        Some(row.when(waiting, |d| {
+        Some(row.when(opening || returning, |d| {
             d.when(*self.store.read(cx).link() == Link::Online, |d| {
                 d.child(Spinner)
             })
-            .child("Opening Claude Code…")
+            .child(if returning {
+                "Returning to Native…"
+            } else {
+                "Opening terminal…"
+            })
         }))
     }
 }

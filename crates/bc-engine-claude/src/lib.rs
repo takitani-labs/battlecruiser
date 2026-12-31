@@ -6,6 +6,7 @@ mod commands;
 mod control;
 mod interactive;
 mod launch;
+mod trust;
 pub use interactive::Journal;
 mod past;
 mod picture;

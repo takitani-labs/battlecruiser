@@ -20,6 +20,19 @@ fn claude() -> Core {
 }
 
 #[test]
+fn a_terminal_requires_the_account_that_saved_the_session() {
+    let mut c = claude();
+    c.ok(start());
+    c.ev(begin());
+    c.ev(Event::Read(req(1)));
+    c.ev(Event::Session(req(123).to_string()));
+    c.ev(end());
+    c.db.execute("UPDATE sessions SET account=2", []).unwrap();
+    assert_eq!(c.err(interact(Place::Thread(T))), ErrorCode::Busy);
+    assert!(c.active[&T].live.interactive.is_none());
+}
+
+#[test]
 fn a_handoff_excludes_all_senders_even_while_native_is_retiring() {
     let mut c = claude();
     c.ok(start());
@@ -43,7 +56,7 @@ fn a_handoff_excludes_all_senders_even_while_native_is_retiring() {
         (send(3, A), ErrorCode::Busy),
         (handoff.clone(), ErrorCode::Denied),
         (
-            Call::ClaudeTerminal {
+            Call::AgentTerminal {
                 instance,
                 call: bc_proto::terminal::Call::Next,
             },
@@ -108,9 +121,17 @@ fn a_handoff_excludes_all_senders_even_while_native_is_retiring() {
 }
 
 #[test]
-fn a_new_terminal_needs_a_chosen_claude_account_and_no_native_prompt() {
+fn a_new_terminal_needs_a_chosen_account_and_no_native_prompt() {
     let call = interact(Place::NewIn(P));
-    assert_eq!(empty().err(call.clone()), ErrorCode::Busy);
+    let mut unused = empty();
+    unused
+        .db
+        .execute(
+            "UPDATE accounts SET data=json_set(data, '$.used', json('false')) WHERE id=1",
+            [],
+        )
+        .unwrap();
+    assert_eq!(unused.err(call.clone()), ErrorCode::NotFound);
     let mut c = claude();
     let off = Call::Switch {
         feature: Feature::Terminal,
@@ -178,6 +199,82 @@ fn a_placeholder_takes_the_first_prompt_unless_manually_named() {
             );
         }
     }
+}
+
+#[test]
+fn a_stale_interactive_request_cannot_create_a_disabled_worktree() {
+    let mut c = claude();
+    c.ok(Call::Switch {
+        feature: Feature::Worktree,
+        on: false,
+        stop: false,
+    });
+    let call = Call::Interact {
+        place: Place::NewIn(P),
+        config: config(A),
+        worktree: true,
+    };
+    assert_eq!(c.err(call), ErrorCode::Denied);
+    assert!(c.starting.is_empty());
+}
+
+#[test]
+fn session_metadata_is_not_a_message_and_background_work_keeps_the_terminal() {
+    let mut c = claude();
+    c.ok(interact(Place::NewIn(P)));
+    let instance = c.active[&T].live.interactive.unwrap().instance;
+    let news = |event| Input::Interactive(T, instance, event);
+    let records = |events| news(News::Records(events));
+    let allowed = |c: &mut Core| {
+        let (tx, mut answer) = tokio::sync::oneshot::channel();
+        c.apply(news(News::CanReturn(tx)));
+        answer.try_recv().unwrap()
+    };
+    c.apply(news(News::Ready));
+    c.apply(records(vec![Event::Session(req(42).to_string())]));
+    assert!(!c.active[&T].live.interactive.unwrap().recorded);
+    c.apply(records(vec![
+        begin(),
+        text(1, "started", Status::Done),
+        Event::Background(vec!["test suite".into()]),
+        end(),
+    ]));
+    assert!(c.active[&T].live.interactive.unwrap().recorded);
+    assert_eq!(allowed(&mut c).unwrap_err().code, ErrorCode::Busy);
+    c.apply(records(vec![Event::Background(vec![])]));
+    assert!(allowed(&mut c).is_ok());
+}
+
+#[test]
+fn a_terminal_cannot_import_another_threads_turns() {
+    let mut c = claude();
+    c.ok(start());
+    c.ev(begin());
+    c.ev(Event::Read(req(1)));
+    let session = req(88).to_string();
+    c.ev(Event::Session(session.clone()));
+    c.ev(end());
+    let Reply::Thread(other) = c.ok(interact(Place::NewIn(P))) else {
+        panic!()
+    };
+    let instance = c.active[&other].live.interactive.unwrap().instance;
+    c.apply(Input::Interactive(other, instance, News::Ready));
+    for records in [
+        vec![
+            Event::Session(session),
+            begin(),
+            text(1, "private", Status::Done),
+        ],
+        vec![text(2, "still private", Status::Done), end()],
+    ] {
+        c.apply(Input::Interactive(other, instance, News::Records(records)));
+    }
+    let t = c.snapshot(other).unwrap();
+    assert!(t.page.turns.is_empty());
+    assert!(t.live.interactive.unwrap().detached);
+    assert!(t.live.sessions.is_empty());
+    assert_eq!(t.page.items.len(), 1);
+    assert!(matches!(&t.page.items[0].content, Content::Notice(_)));
 }
 
 #[test]

@@ -593,6 +593,26 @@ fn interactive_resolves_the_override_before_isolating_the_account() {
 }
 
 #[test]
+fn interactive_modes_use_the_terminal_spellings() {
+    let tmp = tempfile::tempdir().unwrap();
+    let person = tmp.path();
+    executable(&person.join(".local/bin/claude"));
+    fs::create_dir_all(spec(person).home).unwrap();
+    for (stored, expected) in [
+        ("default", "manual"),
+        ("acceptEdits", "acceptEdits"),
+        ("auto", "auto"),
+        ("bypassPermissions", "bypassPermissions"),
+    ] {
+        let mut s = spec(person);
+        s.mode = Some(stored.into());
+        let (launch, _) = Claude::interactive(s).unwrap();
+        assert_eq!(launch.args[0], "--permission-mode");
+        assert_eq!(launch.args[1], expected);
+    }
+}
+
+#[test]
 fn interactive_stops_on_a_session_command_even_without_pid_metadata() {
     let tmp = tempfile::tempdir().unwrap();
     let person = tmp.path();
@@ -645,6 +665,7 @@ fn interactive_replay_keeps_tools_and_settles_only_after_text() {
     )
     .unwrap();
     let (launch, mut journal) = Claude::interactive(s).unwrap();
+    assert!(!launch.args.iter().any(|a| a == "--allow-account-switch"));
     assert!(
         launch
             .args
@@ -905,4 +926,116 @@ fn interactive_exit_drains_a_large_journal_in_batches_with_bounded_uuid_history(
     assert_eq!(prompts, 5000);
     let saved = serde_json::to_value(journal).unwrap();
     assert!(saved["recent"].as_array().unwrap().len() < prompts);
+}
+
+#[test]
+fn interactive_trusts_only_the_chosen_project_in_the_selected_account() {
+    let dir = tempfile::tempdir().unwrap();
+    let person = dir.path();
+    executable(&person.join(".local/bin/claude"));
+    let mut s = spec(person);
+    let config = s.home.join(".claude.json");
+    let repo = person.join("project with spaces");
+    fs::create_dir_all(&s.home).unwrap();
+    fs::create_dir_all(repo.join(".git")).unwrap();
+    s.cwd = repo.clone();
+    s.mode = Some("acceptEdits".to_owned());
+    let key = repo.canonicalize().unwrap();
+    let key = key.to_str().unwrap();
+    let mut data = json!({"other":42,"projects":{(key):{"tools":["one"]}, "/elsewhere":{"hasTrustDialogAccepted":false}}});
+    fs::write(&config, data.to_string()).unwrap();
+    let (launch, _) = Claude::interactive(s).unwrap();
+    assert!(
+        launch
+            .args
+            .windows(2)
+            .any(|a| a[0] == "--permission-mode" && a[1] == "acceptEdits")
+    );
+    data["projects"][key]["hasTrustDialogAccepted"] = true.into();
+    let got: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    assert_eq!(got, data);
+    assert_eq!(config.metadata().unwrap().permissions().mode() & 0o077, 0);
+    assert!(!person.join(".claude.json").exists());
+
+    let mut s = spec(person);
+    s.cwd = repo;
+    s.home = person.join(".claude");
+    fs::create_dir(&s.home).unwrap();
+    Claude::interactive(s).unwrap();
+    let got: Value =
+        serde_json::from_slice(&fs::read(person.join(".claude.json")).unwrap()).unwrap();
+    assert_eq!(
+        got,
+        json!({"projects":{(key):{"hasTrustDialogAccepted":true}}})
+    );
+}
+
+#[test]
+fn a_parent_git_directory_or_a_forged_worktree_cannot_expand_trust() {
+    let dir = tempfile::tempdir().unwrap();
+    let person = dir.path();
+    executable(&person.join(".local/bin/claude"));
+    let mut s = spec(person);
+    fs::create_dir_all(&s.home).unwrap();
+    let config = s.home.join(".claude.json");
+    let parent = person.join("projects");
+    let repo = parent.join("chosen");
+    s.cwd = repo.clone();
+    fs::create_dir_all(&repo).unwrap();
+    fs::create_dir(parent.join(".git")).unwrap();
+    let key = repo.canonicalize().unwrap();
+    let expected = json!({"projects":{(key.to_str().unwrap()):{"hasTrustDialogAccepted":true}}});
+    Claude::interactive(s).unwrap();
+    let read = || serde_json::from_slice::<Value>(&fs::read(&config).unwrap()).unwrap();
+    assert_eq!(read(), expected);
+    let fake = person.join("elsewhere/.git/worktrees/other");
+    fs::create_dir_all(&fake).unwrap();
+    fs::create_dir_all(person.join("elsewhere/.git/objects")).unwrap();
+    fs::write(person.join("elsewhere/.git/HEAD"), "ref: refs/heads/master").unwrap();
+    fs::write(fake.join("HEAD"), "ref: refs/heads/other").unwrap();
+    fs::write(fake.join("gitdir"), "/other/.git").unwrap();
+    fs::write(repo.join(".git"), format!("gitdir: {}", fake.display())).unwrap();
+    let mut s = spec(person);
+    s.cwd = repo.clone();
+    Claude::interactive(s).unwrap();
+    assert_eq!(read(), expected);
+
+    fs::write(fake.join("gitdir"), repo.join(".git").to_str().unwrap()).unwrap();
+    let mut s = spec(person);
+    s.cwd = repo.join("nested/project");
+    fs::create_dir_all(&s.cwd).unwrap();
+    Claude::interactive(s).unwrap();
+    let main = person.join("elsewhere").canonicalize().unwrap();
+    assert_eq!(
+        read()["projects"][main.to_str().unwrap()]["hasTrustDialogAccepted"],
+        true
+    );
+    assert_eq!(read()["projects"].as_object().unwrap().len(), 2);
+}
+
+#[test]
+fn trust_does_not_replace_an_invalid_config_a_link_or_someone_elses_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let person = dir.path();
+    executable(&person.join(".local/bin/claude"));
+    let s = spec(person);
+    fs::create_dir_all(&s.home).unwrap();
+    fs::create_dir_all(&s.cwd).unwrap();
+    let path = s.home.join(".claude.json");
+    let lock = s.home.join(".claude.json.lock");
+    for broken in ["{bad", r#"{"projects":[]}"#] {
+        fs::write(&path, broken).unwrap();
+        Claude::interactive(spec(person)).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), broken);
+    }
+    fs::write(&path, "{}").unwrap();
+    fs::create_dir(&lock).unwrap();
+    Claude::interactive(spec(person)).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "{}");
+    fs::remove_dir(lock).unwrap();
+    fs::rename(&path, person.join("other")).unwrap();
+    symlink(person.join("other"), &path).unwrap();
+    Claude::interactive(spec(person)).unwrap();
+    assert!(path.is_symlink());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "{}");
 }

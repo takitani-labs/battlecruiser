@@ -263,6 +263,11 @@ impl Items {
         let row = self.agents.get(child).and_then(|a| self.rows.get(&a.row));
         let killed = row.is_some_and(|row| row.phase == Phase::Killed);
         self.end(child, state == "interrupted", killed, rpc, cx);
+        self.finish_agent(child, turn, cx);
+    }
+
+    pub(crate) fn finish_agent(&mut self, child: &str, turn: &Value, cx: &mut Cx) {
+        let state = string(turn, "status");
         let Some(agent) = self.agents.get_mut(child) else {
             return;
         };

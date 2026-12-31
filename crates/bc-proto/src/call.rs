@@ -408,8 +408,10 @@ pub enum Call {
         config: Config,
         worktree: bool,
     },
-    /// Attach to an existing interactive Claude PTY. Never starts a program.
-    ClaudeTerminal {
+    /// Give an idle, saved session back to Native. Desktop only.
+    ReturnToNative { instance: RequestId },
+    /// Attach to an existing interactive PTY. Never starts a program.
+    AgentTerminal {
         instance: RequestId,
         call: terminal::Call,
     },

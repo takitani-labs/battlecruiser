@@ -190,7 +190,7 @@ impl Core {
                         db::set_manual_title(&c.db, id)?;
                     }
                     Call::CloseThread { .. } if r.live.interactive.is_some() => {
-                        // Busy offers to force the thread closed. Only the person can exit Claude.
+                        // Busy offers to force the thread closed. Only the person can exit the agent.
                         result = Some(Err(CallError {
                             code: ErrorCode::Denied,
                             ..interactive::occupied()
@@ -400,6 +400,8 @@ impl Core {
             } => {
                 if let Some(why) = self.cannot_interact(config.account)? {
                     Err(why)
+                } else if worktree && db::off(&self.db)?.contains(&Feature::Worktree) {
+                    Err(error(ErrorCode::Denied))
                 } else if let Some(row) = db::projects(&self.db, Some(project))?.pop() {
                     if self.removing(&row.path)? {
                         self.reply(token, Err(interactive::busy(worktree::GOES)));

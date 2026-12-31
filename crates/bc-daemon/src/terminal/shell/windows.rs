@@ -301,7 +301,7 @@ fn command_line(program: &Path, launch: Option<&bc_engine::Launch>) -> io::Resul
     {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "Interactive Claude requires a native .exe",
+            "An interactive agent requires a native .exe",
         ));
     }
     let mut line = format!("\"{}\"", program.display());

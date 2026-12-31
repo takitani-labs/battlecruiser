@@ -91,6 +91,8 @@ pub enum Setting {
 struct Local {
     split: bool,
     opening_terminal: bool,
+    returning: Option<RequestId>,
+    terminal_error: Option<(String, bool)>,
     draft: Draft,
     history: Option<History>,
     card: Option<Card>,
