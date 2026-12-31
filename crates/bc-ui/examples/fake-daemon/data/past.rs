@@ -96,6 +96,147 @@ impl Past {
         self.all.iter().filter(|s| !waits(s)).cloned().collect()
     }
 
+    pub fn sources(&self, accounts: &[Account]) -> Vec<Source> {
+        let left = self.left();
+        let in_use = |engine: &str| accounts.iter().any(|a| a.engine == engine && a.in_use());
+        let find = |idx: usize| {
+            let id = uuid(idx);
+            left.iter()
+                .find(|s| s.id == id && in_use(&s.engine))
+                .cloned()
+        };
+        let home = std::env::var("HOME").unwrap_or_default();
+        let mut herdr_importer = Vec::new();
+        if let Some(mut s) = find(0) {
+            let detail = s.title.clone();
+            s.title = "accents".into();
+            herdr_importer.push(SourceSession {
+                session: s,
+                detail: Some(detail),
+                status: Some("done".into()),
+                suggested: false,
+            });
+        }
+        if let Some(mut s) = find(8) {
+            let detail = s.title.clone();
+            s.title = "kimi-script".into();
+            herdr_importer.push(SourceSession {
+                session: s,
+                detail: Some(detail),
+                status: Some("working".into()),
+                suggested: false,
+            });
+        }
+        if let Some(mut s) = find(9) {
+            let detail = s.title.clone();
+            s.title = "relay-log".into();
+            herdr_importer.push(SourceSession {
+                session: s,
+                detail: Some(detail),
+                status: None,
+                suggested: true,
+            });
+        }
+        herdr_importer.push(SourceSession {
+            session: Session {
+                engine: "codex".into(),
+                agent: "Codex".into(),
+                copies: true,
+                id: String::new(),
+                title: "scratch-tab".into(),
+                folder: format!("{home}/work/repos/studio/importer"),
+                moved_from: None,
+                last: 0,
+                person: true,
+                running: false,
+                blocked: Some(Blocked::NoSession),
+            },
+            detail: Some("Unsaved terminal tab".into()),
+            status: None,
+            suggested: false,
+        });
+
+        let mut herdr_other = Vec::new();
+        if let Some(mut s) = find(7) {
+            let detail = s.title.clone();
+            s.title = "release-notes".into();
+            herdr_other.push(SourceSession {
+                session: s,
+                detail: Some(detail),
+                status: None,
+                suggested: false,
+            });
+        }
+        if let Some(mut s) = find(6) {
+            let detail = s.title.clone();
+            s.title = "broken-log".into();
+            herdr_other.push(SourceSession {
+                session: s,
+                detail: Some(detail),
+                status: None,
+                suggested: false,
+            });
+        }
+
+        let mut herdr_groups = Vec::new();
+        if !herdr_importer.is_empty() {
+            herdr_groups.push(SourceGroup {
+                name: "importer".into(),
+                folder: format!("{home}/work/repos/studio/importer"),
+                sessions: herdr_importer,
+            });
+        }
+        if !herdr_other.is_empty() {
+            herdr_groups.push(SourceGroup {
+                name: "release".into(),
+                folder: format!("{home}/work/repos/lab/release"),
+                sessions: herdr_other,
+            });
+        }
+
+        let mut t3_sessions = Vec::new();
+        for (idx, detail) in [
+            (2, Some("worktree: retry-budget".into())),
+            (4, None),
+            (10, Some("feat/export".into())),
+        ] {
+            if let Some(mut s) = find(idx) {
+                if s.title.is_empty() {
+                    s.title = "Relay cleanup".into();
+                }
+                t3_sessions.push(SourceSession {
+                    session: s,
+                    detail,
+                    status: None,
+                    suggested: false,
+                });
+            }
+        }
+
+        let mut sources = Vec::new();
+        if !herdr_groups.is_empty() {
+            sources.push(Source {
+                id: "herdr".into(),
+                name: "Herdr".into(),
+                groups: herdr_groups,
+                imported: self.waiting.len(),
+            });
+        }
+        if !t3_sessions.is_empty() {
+            sources.push(Source {
+                id: "t3".into(),
+                name: "T3 Code".into(),
+                groups: vec![SourceGroup {
+                    name: "importer".into(),
+                    folder: format!("{home}/work/repos/studio/importer"),
+                    sessions: t3_sessions,
+                }],
+                imported: 0,
+            });
+        }
+        sources
+    }
+
     /// A first message made a copy, so somebody can go on with the session again.
     pub fn goes_on(&mut self, thread: ThreadId) {
         self.waiting.retain(|session, id| {
@@ -111,7 +252,7 @@ fn uuid(i: usize) -> String {
 /// A thread that somebody has continued already.
 pub fn some(world: &mut World) {
     let id = uuid(1);
-    if let Ok(thread) = go_on(world, "claude", &id)
+    if let Ok(thread) = go_on(world, "claude", &id, None)
         && let Some(row) = world.threads.get_mut(&thread)
     {
         row.returned = now() - 50 * HOUR;
@@ -119,7 +260,12 @@ pub fn some(world: &mut World) {
     }
 }
 
-pub fn go_on(world: &mut World, engine: &str, id: &str) -> Result<ThreadId, CallError> {
+pub fn go_on(
+    world: &mut World,
+    engine: &str,
+    id: &str,
+    custom_title: Option<&str>,
+) -> Result<ThreadId, CallError> {
     let session = world
         .past
         .all
@@ -173,13 +319,19 @@ pub fn go_on(world: &mut World, engine: &str, id: &str) -> Result<ThreadId, Call
         );
     };
     let thread = ThreadId(world.next_id());
+    let title = custom_title
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .or_else(|| {
+            let t = session.title.trim();
+            (!t.is_empty()).then_some(t)
+        })
+        .unwrap_or("Continued session")
+        .to_owned();
     let row = Thread {
         id: thread,
         project,
-        title: match session.title.as_str() {
-            "" => "Continued session".into(),
-            title => title.into(),
-        },
+        title,
         config: Config {
             mode: None,
             account,

@@ -60,6 +60,7 @@ fn continues(app: &Fixture, session: &str) -> u64 {
             engine: "kimi".into(),
             session,
             folder: None,
+            title: None,
         }
     );
     id
@@ -96,7 +97,7 @@ fn those_without_a_person_come_last_and_a_filter_mixes_them() {
         lines
             .map(|line| match line {
                 Line::Session(i) => found.all[i].last,
-                Line::Alone(_) => panic!(),
+                _ => panic!(),
             })
             .collect()
     };
@@ -328,6 +329,7 @@ fn a_new_connection_reads_the_list_again_but_picks_nothing(cx: &mut TestAppConte
             engine: "kimi".into(),
             session,
             folder: None,
+            title: None,
         }
     );
     let sent = reconnect(cx, true);
@@ -409,6 +411,7 @@ fn accounts_whose_sessions_nobody_read_are_named(cx: &mut TestAppContext) {
                 sessions: vec![session(1)],
                 unused,
                 failed: vec![],
+                sources: vec![],
             }),
             cx,
         );
@@ -451,6 +454,7 @@ fn a_long_error_wraps_and_the_dialog_stays_in_the_window(cx: &mut TestAppContext
             sessions: (0..100).map(session).collect(),
             failed: vec![("Kimi".into(), format!("{home}{why}"))],
             unused: 1,
+            sources: vec![],
         }),
         cx,
     );
@@ -503,6 +507,7 @@ fn filters_by_agent_and_lines_up_titles_even_without_a_logo(cx: &mut TestAppCont
             sessions: vec![reports, other, muse],
             failed,
             unused: 3,
+            sources: vec![],
         }),
         cx,
     );
@@ -531,6 +536,7 @@ fn filters_by_agent_and_lines_up_titles_even_without_a_logo(cx: &mut TestAppCont
             engine: "antigravity".into(),
             session: "s0".into(),
             folder: None,
+            title: None,
         }
     );
 }
@@ -555,7 +561,7 @@ fn an_id_finds_its_session_in_whatever_has_it() {
     let at = |filter: &str| -> Vec<usize> {
         let line = |line| match line {
             Line::Session(i) => i,
-            Line::Alone(_) => panic!(),
+            _ => panic!(),
         };
         found.lines(filter).into_iter().map(line).collect()
     };
@@ -644,6 +650,217 @@ fn a_moved_session_matches_both_folders_and_continues_in_the_new_one(cx: &mut Te
             engine: "codex".into(),
             session: "s1".into(),
             folder: Some("/work/repos/exato/lexradar".into()),
+            title: None,
         }
     );
+}
+
+#[gpui::test]
+fn orchestrator_tabs_group_filter_and_import_selected_sessions_with_titles(
+    cx: &mut TestAppContext,
+) {
+    use bc_proto::{Source, SourceGroup, SourceSession};
+
+    let (app, cx) = setup(cx, snapshot(1));
+    let (view, id) = open(&app, cx);
+
+    let s1 = Session {
+        engine: "claude".into(),
+        agent: "Claude Code".into(),
+        id: "c1".into(),
+        title: "cornerstone".into(),
+        folder: "/work/dd".into(),
+        ..session(1)
+    };
+    let s2 = Session {
+        engine: "codex".into(),
+        agent: "Codex".into(),
+        id: "x2".into(),
+        title: "diagrama".into(),
+        folder: "/work/dd".into(),
+        ..session(2)
+    };
+    let s3 = Session {
+        engine: "codex".into(),
+        agent: "Codex".into(),
+        id: String::new(),
+        title: "unmatched".into(),
+        folder: "/work/dd".into(),
+        blocked: Some(Blocked::NoSession),
+        ..session(3)
+    };
+    let s4 = Session {
+        engine: "kimi".into(),
+        agent: "Kimi".into(),
+        id: "k4".into(),
+        title: "opn".into(),
+        folder: "/work/atta".into(),
+        ..session(4)
+    };
+    let herdr = Source {
+        id: "herdr".into(),
+        name: "Herdr".into(),
+        imported: 2,
+        groups: vec![
+            SourceGroup {
+                name: "dd-intelligence".into(),
+                folder: "/work/dd".into(),
+                sessions: vec![
+                    SourceSession {
+                        session: s1.clone(),
+                        detail: Some("Investigar faturamento".into()),
+                        status: Some("done".into()),
+                        suggested: false,
+                    },
+                    SourceSession {
+                        session: s2.clone(),
+                        detail: Some("Criar diagrama WOW".into()),
+                        status: None,
+                        suggested: true,
+                    },
+                    SourceSession {
+                        session: s3,
+                        detail: None,
+                        status: None,
+                        suggested: false,
+                    },
+                ],
+            },
+            SourceGroup {
+                name: "atta".into(),
+                folder: "/work/atta".into(),
+                sessions: vec![SourceSession {
+                    session: s4.clone(),
+                    detail: None,
+                    status: Some("working".into()),
+                    suggested: false,
+                }],
+            },
+        ],
+    };
+
+    app.reply(
+        id,
+        Reply::Sessions(bc_proto::Sessions {
+            sessions: vec![s1, s2, s4],
+            unused: 0,
+            failed: vec![],
+            sources: vec![herdr],
+        }),
+        cx,
+    );
+
+    // Source tabs are shown when orchestrators exist, and Ctrl+Tab cycles them too.
+    key(cx, "ctrl-tab");
+    assert_eq!(
+        view.read_with(cx, |s, _| s.source),
+        ActiveSource::Orchestrator(0)
+    );
+    key(cx, "ctrl-shift-tab");
+    assert_eq!(view.read_with(cx, |s, _| s.source), ActiveSource::All);
+    let herdr_tab = cx.debug_bounds("source herdr").unwrap().center();
+    cx.simulate_click(herdr_tab, gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |s, cx| s.count(cx)),
+        "4 sessions, 2 already in Battlecruiser"
+    );
+    assert!(cx.debug_bounds("matched").is_some());
+    assert!(cx.debug_bounds("no session id").is_some());
+    assert!(cx.debug_bounds("done").is_some());
+    assert!(cx.debug_bounds("working").is_some());
+
+    // Cursor starts on first selectable row (skipping group header at index 0).
+    assert_eq!(
+        view.read_with(cx, |s, _| s.session(s.cursor).map(|s| s.id.clone())),
+        Some("c1".into())
+    );
+
+    // Clicking the group header ticks all selectable sessions in dd-intelligence (c1 and x2, skipping blocked s3).
+    let group_header = cx.debug_bounds("group dd-intelligence").unwrap().center();
+    cx.simulate_click(group_header, gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |s, _| s.ticked.len()), 2);
+    assert!(cx.debug_bounds("Continue 2 sessions").is_some());
+
+    // Filter by workspace name "atta" and press Tab to tick k4 as well.
+    key(cx, "a t t a");
+    assert_eq!(
+        view.read_with(cx, |s, cx| s.count(cx)),
+        "1 of 4 sessions, 2 already in Battlecruiser, 2 ticked"
+    );
+    key(cx, "tab");
+    assert_eq!(view.read_with(cx, |s, _| s.ticked.len()), 3);
+
+    // Press Enter to continue all 3 sequentially, preserving orchestrator titles.
+    key(cx, "enter");
+
+    let (id1, call1) = app.call();
+    assert_eq!(
+        call1,
+        Call::Continue {
+            engine: "claude".into(),
+            session: "c1".into(),
+            folder: None,
+            title: Some("cornerstone".into()),
+        }
+    );
+    assert!(app.sent.is_empty(), "imports sequentially one at a time");
+    app.push(ServerMsg::Thread(thread(11)), cx);
+    app.reply(id1, Reply::Thread(ThreadId(11)), cx);
+
+    let (id2, call2) = app.call();
+    assert_eq!(
+        call2,
+        Call::Continue {
+            engine: "codex".into(),
+            session: "x2".into(),
+            folder: None,
+            title: Some("diagrama".into()),
+        }
+    );
+    // Simulate a failure on the second one: third should still run!
+    refuse(&app, id2, "Corrupt rollout", cx);
+
+    let (id3, call3) = app.call();
+    assert_eq!(
+        call3,
+        Call::Continue {
+            engine: "kimi".into(),
+            session: "k4".into(),
+            folder: None,
+            title: Some("opn".into()),
+        }
+    );
+    app.push(ServerMsg::Thread(thread(13)), cx);
+    app.reply(id3, Reply::Thread(ThreadId(13)), cx);
+
+    // Because 1 failed, dialog stays open with only the failed item left ticked and a summary error.
+    assert!(app.dialog(cx));
+    view.read_with(cx, |s, _| {
+        assert_eq!(s.ticked.len(), 1);
+        assert_eq!(s.ticked[0].id, "x2");
+        assert!(s.done.contains(&("claude".into(), "c1".into())));
+        assert!(s.done.contains(&("kimi".into(), "k4".into())));
+        assert_eq!(
+            s.error.as_deref(),
+            Some("Continued 2 of 3. 1 session could not be read.")
+        );
+    });
+
+    // Retry the remaining failed one -> succeeds and opens that thread.
+    key(cx, "enter");
+    let (id_retry, call_retry) = app.call();
+    assert_eq!(
+        call_retry,
+        Call::Continue {
+            engine: "codex".into(),
+            session: "x2".into(),
+            folder: None,
+            title: Some("diagrama".into()),
+        }
+    );
+    app.push(ServerMsg::Thread(thread(12)), cx);
+    app.reply(id_retry, Reply::Thread(ThreadId(12)), cx);
+    assert_eq!(app.showing(cx), Some(Showing::Thread(ThreadId(12))));
 }

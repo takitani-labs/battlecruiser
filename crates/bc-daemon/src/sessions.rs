@@ -2,6 +2,7 @@
 
 use crate::core::past::{Found, News, Which};
 use crate::hub::{Engines, person};
+use crate::orchestrators::{self, TakenPast};
 use crate::pictures::Pictures;
 use crate::relocate::{self, Clues};
 use crate::system::{free, mounts};
@@ -52,6 +53,7 @@ pub fn list(
     };
     let mut result = Sessions::default();
     let mut raw: Vec<(usize, Past)> = Vec::new();
+    let mut taken_past: Vec<TakenPast> = Vec::new();
     let mut missing: HashMap<PathBuf, Clues> = HashMap::new();
     let mut any_relocates = false;
 
@@ -70,6 +72,11 @@ pub fn list(
         }
         for past in list.sessions {
             if taken.contains(&(name.to_owned(), past.id.clone())) {
+                taken_past.push(TakenPast {
+                    engine: name.to_owned(),
+                    title: past.title,
+                    folder: past.folder.as_deref().map(text).unwrap_or_default(),
+                });
                 continue;
             }
             if let Some(folder) = &past.folder {
@@ -133,6 +140,15 @@ pub fn list(
             blocked,
         });
     }
+    result.sources = orchestrators::list(
+        engines,
+        accounts,
+        taken,
+        unused,
+        &result.sessions,
+        &taken_past,
+        &mut result.failed,
+    );
     result
 }
 

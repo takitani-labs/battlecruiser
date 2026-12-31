@@ -139,6 +139,7 @@ fn old(file: &[u8]) -> Seen {
             engine: "test".into(),
             session: id.clone(),
             folder: None,
+            title: None,
         },
     );
     let bc_engine::Telling::File(told) = told else {

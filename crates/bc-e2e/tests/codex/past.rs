@@ -18,6 +18,7 @@ fn go_on(w: &mut Window, id: &str) -> ThreadId {
         engine: "codex".into(),
         session: id.into(),
         folder: None,
+        title: None,
     };
     let Reply::Thread(thread) = w.call(pick) else {
         panic!()
@@ -185,6 +186,7 @@ fn a_renamed_folder_is_recovered_automatically_and_forked_in_the_new_place() {
         engine: "codex".into(),
         session: ID.into(),
         folder: Some(one.folder.clone()),
+        title: None,
     }) else {
         panic!()
     };

@@ -89,6 +89,7 @@ impl Core {
                 engine: "test".into(),
                 session: session.clone(),
                 folder: None,
+                title: None,
             },
         );
         assert!(matches!(&out[..], [Out::Continue(asked, _, _, _)] if asked.1 == session));
@@ -251,6 +252,7 @@ fn a_session_goes_into_one_thread_until_that_has_its_own_copy() {
         engine: "test".into(),
         session: "old".into(),
         folder: None,
+        title: None,
     };
     assert_eq!(c.call_as(1, session()).len(), 1);
     c.hear("old", found(&["/one"]));
@@ -321,6 +323,7 @@ fn a_session_can_be_continued_again_when_its_thread_went_to_another_agent() {
         engine: "test".into(),
         session: "old".into(),
         folder: None,
+        title: None,
     };
     c.call_as(1, session());
     let out = c.all_of("old", &["/one"], conversation());
@@ -362,6 +365,7 @@ fn nobody_hears_of_half_a_thread_and_a_restart_leaves_nothing_of_it() {
             engine: "test".into(),
             session,
             folder: None,
+            title: None,
         },
     );
     let folder = ("/new".into(), "new".into());
@@ -449,6 +453,7 @@ fn while_a_session_arrives_its_reader_brings_the_log_into_the_database() {
                 engine: "test".into(),
                 session,
                 folder: None,
+                title: None,
             },
         );
         c.hear(id, found(&["/one"]));
@@ -474,6 +479,7 @@ fn half_a_thread_is_not_the_newest_one_of_its_project() {
             engine: "test".into(),
             session,
             folder: None,
+            title: None,
         },
     );
     c.hear("old", found(&["/one"]));
@@ -496,6 +502,7 @@ fn a_thread_has_a_title_also_when_its_session_has_none() {
             engine: "test".into(),
             session,
             folder: None,
+            title: None,
         },
     );
     let found = details(&["/one"]);
@@ -519,6 +526,7 @@ fn whatever_was_running_or_open_is_not_any_more() {
             engine: "test".into(),
             session,
             folder: None,
+            title: None,
         },
     );
     let events = vec![
@@ -594,6 +602,7 @@ fn it_runs_on_the_account_of_the_project_if_that_can_open_it() {
                 engine: "test".into(),
                 session,
                 folder: None,
+                title: None,
             },
         );
         let out = c.all_of("old", homes, conversation());
@@ -652,6 +661,7 @@ fn an_old_turn_says_nothing_about_an_account() {
             engine: "test".into(),
             session,
             folder: None,
+            title: None,
         },
     );
     let limit = Failure::Limit {
@@ -686,6 +696,7 @@ fn a_session_that_cannot_be_read_leaves_no_thread() {
         engine: "test".into(),
         session: "old".into(),
         folder: None,
+        title: None,
     };
     let no = || CallError {
         code: ErrorCode::Internal,
@@ -704,6 +715,7 @@ fn a_session_that_cannot_be_read_leaves_no_thread() {
             engine: "test".into(),
             session: "two".into(),
             folder: None,
+            title: None,
         },
     );
     c.hear("two", found(&["/one"]));
@@ -732,6 +744,7 @@ fn only_accounts_that_were_chosen_are_read_and_only_one_in_use_goes_on() {
                 engine: "test".into(),
                 session,
                 folder: None,
+                title: None,
             },
         );
         let ([Out::Sessions(_, listed, _, _, _)], [Out::Continue(_, read, _, _)]) =
@@ -784,6 +797,7 @@ fn a_session_that_is_read_comes_to_its_end_before_the_daemon_does() {
         engine: "test".into(),
         session: "old".into(),
         folder: None,
+        title: None,
     };
     c.call_as(1, session());
     c.hear("old", found(&["/one"]));
@@ -814,6 +828,7 @@ fn a_daemon_that_waited_long_enough_says_so_and_the_next_one_has_no_half() {
             engine: "test".into(),
             session: "old".into(),
             folder: None,
+            title: None,
         };
         c.call_as(1, session());
         c.call_as(2, session());
@@ -844,4 +859,30 @@ fn a_daemon_that_waited_long_enough_says_so_and_the_next_one_has_no_half() {
         assert_eq!(c.rows(), [0; 5]);
         c.continues("old");
     }
+}
+
+#[test]
+fn continue_with_custom_title_sets_manual_title() {
+    let mut c = empty();
+    c.call_as(
+        1,
+        Call::Continue {
+            engine: "test".into(),
+            session: "old".into(),
+            folder: None,
+            title: Some("  cornerstone  ".into()),
+        },
+    );
+    let out = c.all_of("old", &["/one"], conversation());
+    let Reply::Thread(thread) = reply(out, 1).unwrap() else {
+        panic!();
+    };
+    let title: String =
+        c.db.query_row("SELECT title FROM threads WHERE id=?", [thread.0], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let (manual, _): (bool, u8) = db::title_flags(&c.db, thread).unwrap();
+    assert_eq!(title, "cornerstone");
+    assert!(manual);
 }

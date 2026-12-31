@@ -673,6 +673,7 @@ fn bind_all(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("tab", TickTab, Some(&field(context::BROWSER_TABS))),
         KeyBinding::new("tab", TickTab, Some(&field(context::LINKS))),
+        KeyBinding::new("tab", TickTab, Some(&field(context::SESSIONS))),
         KeyBinding::new("secondary-enter", SetDefault, Some(&field(context::PICKER))),
     ]);
     for around in [context::SIDEBAR, &panel] {

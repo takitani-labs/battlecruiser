@@ -44,6 +44,7 @@ pub fn continues(w: &mut Window, id: &str) -> ThreadId {
         engine: "claude".into(),
         session,
         folder: None,
+        title: None,
     }) else {
         panic!()
     };
@@ -244,6 +245,7 @@ fn a_session_that_cannot_be_continued_says_why() {
                 engine: "claude".into(),
                 session,
                 folder: None,
+                title: None,
             })
             .unwrap_err();
         assert_eq!((error.code, error.message), (ErrorCode::NotFound, why));
@@ -322,6 +324,7 @@ fn a_daemon_that_is_killed_while_it_reads_leaves_no_half_thread() {
         engine: "claude".into(),
         session: ID.into(),
         folder: None,
+        title: None,
     };
     let killed = || {
         let mut home = accounts("tools", "tools");

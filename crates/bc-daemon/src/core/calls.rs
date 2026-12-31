@@ -680,8 +680,9 @@ impl Core {
                 engine,
                 session,
                 folder,
+                title,
             } => {
-                return self.continue_session(token, (engine, session), folder);
+                return self.continue_session(token, (engine, session), folder, title);
             }
             Call::AddProject { path } => {
                 self.out.push(Out::Add(token, path));

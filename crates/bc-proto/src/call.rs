@@ -392,11 +392,14 @@ pub enum Call {
     /// `Thread`, once all of the conversation is in it. While the thread holds the original session,
     /// the same call gets the same thread. The first message makes a copy if `Session::copies`.
     /// When the original folder is gone and the agent can continue elsewhere, `folder` names where it moved.
+    /// When `title` is set, the thread uses it as a manual title instead of the session's own title.
     Continue {
         engine: String,
         session: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         folder: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
     },
 
     /// About the shell of a thread. `terminal::Call` names the replies.

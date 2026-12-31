@@ -29,6 +29,7 @@ pub(super) struct Arriving {
     tokens: Vec<Token>,
     run: Option<Run>,
     copies: bool,
+    title: Option<String>,
 }
 
 /// A thread keeps the original until it makes a copy or goes to another agent. With Muse it keeps the original.
@@ -70,6 +71,7 @@ impl Core {
         token: Token,
         session: Which,
         folder: Option<String>,
+        title: Option<String>,
     ) -> Sql<()> {
         let thread = self
             .db
@@ -86,6 +88,11 @@ impl Core {
             .map(|p| PathBuf::from(p.path))
             .collect();
         let arriving = self.arriving.entry(session.clone()).or_default();
+        if arriving.title.is_none()
+            && let Some(custom) = title.filter(|t| !t.trim().is_empty())
+        {
+            arriving.title = Some(custom);
+        }
         arriving.tokens.push(token);
         if arriving.tokens.len() == 1 {
             self.out
@@ -101,7 +108,7 @@ impl Core {
         let over = match (news, &mut arriving.run) {
             (News::Found(found, more), run @ None) => {
                 arriving.copies = found.copies;
-                match self.arrives(&session.0, found)? {
+                match self.arrives(&session.0, found, arriving.title.as_deref())? {
                     Some(thread) => {
                         *run = Some(thread);
                         self.out.push(Out::Room(more));
@@ -154,7 +161,12 @@ impl Core {
     }
 
     /// Nothing without an account that can go on with it.
-    fn arrives(&mut self, engine: &str, found: Found) -> Sql<Option<Run>> {
+    fn arrives(
+        &mut self,
+        engine: &str,
+        found: Found,
+        custom_title: Option<&str>,
+    ) -> Sql<Option<Run>> {
         let mut accounts = db::accounts(&self.db)?;
         accounts.retain(|account| {
             let can = |home: &PathBuf| home == Path::new(&account.home);
@@ -171,9 +183,13 @@ impl Core {
         let Some(account) = account.or(accounts.first()) else {
             return Ok(None);
         };
-        let title = match found.title.trim() {
-            "" => "Continued session".into(),
-            title => calls::title(&title.into()),
+        let custom = custom_title.map(str::trim).filter(|t| !t.is_empty());
+        let title = match custom.or_else(|| {
+            let t = found.title.trim();
+            (!t.is_empty()).then_some(t)
+        }) {
+            Some(title) => calls::title(&title.into()),
+            None => "Continued session".into(),
         };
         let id = ThreadId(self.id()?);
         self.db
@@ -191,6 +207,9 @@ impl Core {
                 db::json(&State::Idle)?,
                 self.now
             ])?;
+        if custom.is_some() {
+            db::set_manual_title(&self.db, id)?;
+        }
         let mut run = Run::load(&self.db, id)?;
         if let Some(run) = &mut run {
             // As with an agent that leaves, what its programs left is read later: when it is a thread.

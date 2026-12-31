@@ -21,6 +21,7 @@ fn reloaded(program: &Path) -> Option<(Home, ThreadId)> {
         engine: "claude".into(),
         session: ID.into(),
         folder: None,
+        title: None,
     });
     until(WAIT, || {
         matches!(other.message(), ServerMsg::Project(_)).then_some(())

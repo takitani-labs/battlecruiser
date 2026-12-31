@@ -949,15 +949,20 @@ impl World {
                         "One account has an unreadable state file.".into(),
                     ));
                 }
+                let sources = self.past.sources(&self.accounts);
                 Ok(Reply::Sessions(Sessions {
                     sessions,
                     unused,
                     failed,
+                    sources,
                 }))
             }
             Call::Continue {
-                engine, session, ..
-            } => data::past::go_on(self, &engine, &session).map(Reply::Thread),
+                engine,
+                session,
+                title,
+                ..
+            } => data::past::go_on(self, &engine, &session, title.as_deref()).map(Reply::Thread),
             Call::Recent
                 if self.search == Some(true) && self.accounts.iter().any(Account::in_use) =>
             {

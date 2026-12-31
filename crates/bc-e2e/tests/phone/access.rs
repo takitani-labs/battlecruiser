@@ -454,6 +454,7 @@ fn calls() -> Vec<(Call, bool)> {
                 engine: "claude".into(),
                 session: RequestId::nil().to_string(),
                 folder: None,
+                title: None,
             },
             false,
         ),

@@ -86,6 +86,7 @@ fn pick(name: &str, id: &str) -> Call {
         engine: name.into(),
         session: id.into(),
         folder: None,
+        title: None,
     }
 }
 

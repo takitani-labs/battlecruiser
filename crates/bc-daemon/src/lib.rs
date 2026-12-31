@@ -20,6 +20,7 @@ mod handover;
 mod https;
 mod hub;
 mod links;
+mod orchestrators;
 mod output;
 #[cfg_attr(windows, path = "phone/windows.rs")]
 pub mod phone;
