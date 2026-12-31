@@ -1,0 +1,175 @@
+package com.takitanilabs.battlecruiser
+
+import com.takitanilabs.battlecruiser.proto.Activity
+import com.takitanilabs.battlecruiser.proto.Answer
+import com.takitanilabs.battlecruiser.proto.Ask
+import com.takitanilabs.battlecruiser.proto.CallResult
+import com.takitanilabs.battlecruiser.proto.Content
+import com.takitanilabs.battlecruiser.proto.DaemonCall
+import com.takitanilabs.battlecruiser.proto.Draft
+import com.takitanilabs.battlecruiser.proto.Failure
+import com.takitanilabs.battlecruiser.proto.Notice
+import com.takitanilabs.battlecruiser.proto.Outcome
+import com.takitanilabs.battlecruiser.proto.PartFormat
+import com.takitanilabs.battlecruiser.proto.Picture
+import com.takitanilabs.battlecruiser.proto.Prompt
+import com.takitanilabs.battlecruiser.proto.Protocol
+import com.takitanilabs.battlecruiser.proto.Reply
+import com.takitanilabs.battlecruiser.proto.ServerMsg
+import com.takitanilabs.battlecruiser.proto.ThreadState
+import com.takitanilabs.battlecruiser.proto.WireCodec
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WireCodecTest {
+    @Test
+    fun encodesHelloAndCallsMatchingRustSerde() {
+        val hello = WireCodec.encodeHello(Protocol.PROTO, "android-0.2.0", "abc123")
+        assertEquals("""{"hello":{"proto":38,"build":"android-0.2.0","secret":"abc123"}}""", hello)
+
+        assertEquals("""{"call":{"id":1,"call":"watch"}}""", WireCodec.encodeCall(1, DaemonCall.Watch))
+        assertEquals("""{"call":{"id":2,"call":{"open":{"thread":42}}}}""", WireCodec.encodeCall(2, DaemonCall.Open(42)))
+        assertEquals("""{"call":{"id":3,"call":{"stop":{"thread":42,"force":false}}}}""", WireCodec.encodeCall(3, DaemonCall.Stop(42)))
+        assertEquals(
+            """{"call":{"id":4,"call":{"answer":{"thread":42,"ask":9,"answer":"allow"}}}}""",
+            WireCodec.encodeCall(4, DaemonCall.AnswerAsk(42, 9, Answer.Allow)),
+        )
+        assertEquals(
+            """{"call":{"id":5,"call":{"answer":{"thread":42,"ask":9,"answer":{"choices":[["Yes"],["A","B"]]}}}}}""",
+            WireCodec.encodeCall(5, DaemonCall.AnswerAsk(42, 9, Answer.Choices(listOf(listOf("Yes"), listOf("A", "B"))))),
+        )
+        assertEquals(
+            """{"call":{"id":6,"call":{"draft":{"place":{"thread":10}}}}}""",
+            WireCodec.encodeCall(6, DaemonCall.GetDraft(10)),
+        )
+        val save = WireCodec.encodeCall(
+            7,
+            DaemonCall.SaveDraft(
+                thread = 10,
+                was = Prompt(text = "old"),
+                prompt = Draft(prompt = Prompt(text = "new", pictures = listOf(Picture("a".repeat(64), 100, 200, 1234)))),
+            ),
+        )
+        assertTrue(save.contains(""""save_draft":{"place":{"thread":10}"""))
+        assertTrue(save.contains(""""text":"new""""))
+    }
+
+    @Test
+    fun decodesWelcomeRefusedStoppingAndPushMessages() {
+        val welcome = WireCodec.decodeServerMsg("""{"welcome":{"proto":38,"build":"b1"}}""")
+        assertEquals(ServerMsg.Welcome(38, "b1"), welcome)
+
+        val refused = WireCodec.decodeServerMsg("""{"refused":{"proto":39,"build":"b2","running":2}}""")
+        assertEquals(ServerMsg.Refused(39, "b2", 2), refused)
+
+        assertEquals(ServerMsg.Stopping, WireCodec.decodeServerMsg(""""stopping""""))
+        assertEquals(ServerMsg.QuickRepliesChanged, WireCodec.decodeServerMsg(""""quick_replies_changed""""))
+
+        val off = WireCodec.decodeServerMsg("""{"off":["dictation","quick_replies"]}""") as ServerMsg.OffMsg
+        assertEquals(setOf("dictation", "quick_replies"), off.features)
+
+        val threadMsg = WireCodec.decodeServerMsg(
+            """{"thread":{"id":7,"project":2,"title":"Fix build","config":{"account":1,"model":null,"effort":null},"state":{"limited":{"until":9999}},"since":100,"returned":200,"unseen":true,"worktree":{"branch":"fix/bug","base":"master","folder":"/repo-wt","removed":false},"elsewhere":null,"closed":null,"highlights":[{"at":150,"text":"Ran tests"}],"highlights_more":2,"suggestion":{"turn":5,"text":"Ship it"}}}""",
+        ) as ServerMsg.ThreadMsg
+        assertEquals(7L, threadMsg.thread.id)
+        assertEquals(ThreadState.Limited(9999L), threadMsg.thread.state)
+        assertEquals("fix/bug", threadMsg.thread.branch)
+        assertEquals("Ship it", threadMsg.thread.suggestion?.text)
+        assertEquals("Ran tests", threadMsg.thread.highlights.first().text)
+    }
+
+    @Test
+    fun decodesOpenedTranscriptWithAllContentFailureAndAskVariants() {
+        val raw = """
+        {
+          "reply": {
+            "id": 11,
+            "result": {
+              "Ok": {
+                "opened": {
+                  "page": {
+                    "more": 5,
+                    "turns": [
+                      {"id": 10, "account": 1, "by_agent": false, "at": 1000, "end": {"at": 4500, "outcome": "completed"}},
+                      {"id": 20, "account": 1, "by_agent": true, "at": 5000, "end": {"at": 7000, "outcome": {"failed": {"exited": {"code": 1, "signal": null, "error": "boom"}}}}}
+                    ],
+                    "items": [
+                      {"id": 11, "turn": 10, "at": 1000, "ended": 1000, "status": "done", "content": {"user": {"text": "hi", "pictures": []}}, "parts": []},
+                      {"id": 12, "turn": 10, "at": 1100, "ended": 2000, "status": "done", "content": {"tool": {"name": "Bash", "kind": "command", "label": "Run tests", "detail": "cargo test", "note": "ok", "changed": {"added": 4, "removed": 1}}}, "parts": [
+                        {"format": {"source": {"from": 12}}, "before": 0, "bytes": 50, "total": 100, "file": "/a.rs"},
+                        {"format": "plain", "before": 0, "bytes": 0, "total": 0, "file": null, "picture": {"kept": {"Ok": {"id": "${"0".repeat(64)}", "width": 800, "height": 600, "bytes": 2048}}, "file": "/img.png"}}
+                      ]},
+                      {"id": 13, "turn": 10, "at": 2100, "ended": 4500, "status": "done", "content": {"text": "All **good**"}, "parts": []},
+                      {"id": 14, "turn": 10, "at": 4500, "ended": 4500, "status": "done", "content": {"notice": {"compacted": {"before": 120000, "after": 15000}}}, "parts": []}
+                    ]
+                  },
+                  "live": {
+                    "activity": {"retrying": {"attempt": 2, "of": 5, "at": 9000, "why": "rate limit"}},
+                    "pending": [],
+                    "asks": [
+                      {"id": 30, "ask": {"approval": {"title": "Run command", "subject": "rm -rf build", "reason": "clean"}}},
+                      {"id": 31, "ask": {"questions": [{"header": "Target", "text": "Pick one", "multi": true, "choices_only": false, "choices": [{"label": "A", "text": "Alpha", "preview": "code"}]}]}}
+                    ],
+                    "background": ["dev server"],
+                    "sessions": [1]
+                  }
+                }
+              }
+            }
+          }
+        }
+        """.trimIndent()
+
+        val msg = WireCodec.decodeServerMsg(raw) as ServerMsg.ReplyMsg
+        assertEquals(11L, msg.id)
+        val ok = msg.result as CallResult.Ok
+        val opened = (ok.value as Reply.Opened).transcript
+        assertEquals(5L, opened.page.more)
+        assertEquals(2, opened.page.turns.size)
+        assertEquals(Outcome.Completed, opened.page.turns[0].end?.outcome)
+        assertEquals(Outcome.Failed(Failure.Exited(1, null, "boom")), opened.page.turns[1].end?.outcome)
+        assertEquals(4, opened.page.items.size)
+
+        val toolItem = opened.page.items[1]
+        assertTrue(toolItem.content is Content.ToolCall)
+        assertEquals(PartFormat.Source(12), toolItem.parts[0].format)
+        assertNotNull(toolItem.parts[1].picture?.picture)
+        assertEquals("/img.png", toolItem.parts[1].picture?.file)
+
+        val notice = (opened.page.items[3].content as Content.NoticeItem).notice as Notice.Compacted
+        assertEquals(120_000L, notice.before)
+        assertEquals(15_000L, notice.after)
+
+        assertEquals(Activity.Retrying(2, 5, 9000L, "rate limit"), opened.live.activity)
+        assertEquals(2, opened.live.asks.size)
+        assertTrue(opened.live.asks[0].ask is Ask.Approval)
+        val q = (opened.live.asks[1].ask as Ask.Questions).questions.single()
+        assertTrue(q.multi)
+        assertFalse(q.choicesOnly)
+        assertEquals("code", q.choices.single().preview)
+    }
+
+    @Test
+    fun handlesErrReplyAndUnknownFutureVariantsGracefully() {
+        val err = WireCodec.decodeServerMsg("""{"reply":{"id":9,"result":{"Err":{"code":"gone","message":"Already answered."}}}}""") as ServerMsg.ReplyMsg
+        val errVal = err.result as CallResult.Err
+        assertEquals("gone", errVal.error.code)
+        assertEquals("Already answered.", errVal.error.message)
+
+        val future = WireCodec.decodeServerMsg("""{"brand_new_event":{"x":1}}""")
+        assertTrue(future is ServerMsg.Ignored)
+
+        val heard = WireCodec.decodeServerMsg("""{"reply":{"id":12,"result":{"Ok":{"heard":{"text":"hello world","translated":{"Err":"ollama offline"}}}}}}""") as ServerMsg.ReplyMsg
+        val heardReply = ((heard.result as CallResult.Ok).value as Reply.HeardReply).heard
+        assertEquals("hello world", heardReply.text)
+        assertEquals("ollama offline", heardReply.translationError)
+
+        val heardOk = WireCodec.decodeServerMsg("""{"reply":{"id":13,"result":{"Ok":{"heard":{"text":"ok","translated":{"Ok":null}}}}}}""") as ServerMsg.ReplyMsg
+        val heardOkVal = ((heardOk.result as CallResult.Ok).value as Reply.HeardReply).heard
+        assertNull(heardOkVal.translationError)
+    }
+}

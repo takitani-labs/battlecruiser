@@ -525,6 +525,9 @@ fn kept(known: &page::File, build: &str) -> Answer {
 
 /// What the person knows the phone by. The browser can say anything, so these are only words of our own.
 fn called(agent: &str) -> &'static str {
+    if agent.contains("Battlecruiser-Android") {
+        return "Android app";
+    }
     let mut known = ["iPhone", "iPad", "Android"].into_iter();
     known
         .find(|name| agent.contains(name))
