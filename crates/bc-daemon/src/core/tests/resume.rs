@@ -1,4 +1,5 @@
 use super::*;
+use crate::core::interactive::News;
 
 fn resume(go_on: bool) -> Call {
     Call::Resume { thread: T, go_on }
@@ -86,6 +87,65 @@ fn a_cut_turn_goes_on_with_what_the_agent_had_not_read() {
         assert_eq!(states, [first, PendingState::Waiting]);
         assert_eq!(c.err(resume(true)), ErrorCode::Gone);
     }
+}
+
+fn ended(outcome: Outcome) -> Event {
+    Event::TurnEnded(outcome)
+}
+
+/// An agent in a terminal, as in Hybrid: its records come from a file, and the terminal says when it ended.
+fn in_terminal() -> (Core, RequestId) {
+    let mut c = empty();
+    c.db.execute(
+        "UPDATE accounts SET engine='claude',data=json_set(data,'$.engine','claude') WHERE id=1",
+        [],
+    )
+    .unwrap();
+    c.ok(Call::Interact {
+        place: Place::NewIn(P),
+        config: config(A),
+        worktree: false,
+    });
+    let instance = c.active[&T].live.interactive.unwrap().instance;
+    c.apply(Input::Interactive(T, instance, News::Ready));
+    let records = vec![Event::Session("session".into()), begin()];
+    c.apply(Input::Interactive(T, instance, News::Records(records)));
+    assert!(c.active[&T].working());
+    (c, instance)
+}
+
+#[test]
+fn an_agent_in_a_terminal_goes_on_as_well() {
+    // The records can say themselves that the turn ended, or not get to it.
+    for last in [Some(vec![]), Some(vec![ended(Outcome::Stopped)]), None] {
+        let (mut c, instance) = in_terminal();
+        if let Some(last) = last {
+            c.apply(Input::Stop(None, false));
+            c.apply(Input::Interactive(T, instance, News::Records(last)));
+            c.apply(Input::Interactive(T, instance, News::Ended(None)));
+            assert!(c.finished());
+        }
+        let (mut c, asked) = after(c);
+        assert_eq!(asked, [T].into());
+        let out = c.call_as(1, resume(true));
+        assert_eq!(launches(&out)[0].resume.as_deref(), Some("session"));
+        assert!(messages(&out)[0].1.contains("Your turn was cut"));
+    }
+}
+
+#[test]
+fn an_agent_in_a_terminal_that_was_done_or_stopped_by_the_person_is_left_alone() {
+    let (mut c, instance) = in_terminal();
+    c.apply(Input::Stop(None, false));
+    let records = vec![ended(Outcome::Completed)];
+    c.apply(Input::Interactive(T, instance, News::Records(records)));
+    c.apply(Input::Interactive(T, instance, News::Ended(None)));
+    assert!(after(c).1.is_empty());
+
+    let (mut c, instance) = in_terminal();
+    c.apply(Input::Interactive(T, instance, News::Ended(None)));
+    c.apply(Input::Stop(None, false));
+    assert!(after(c).1.is_empty());
 }
 
 #[test]

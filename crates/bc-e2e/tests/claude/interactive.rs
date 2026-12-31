@@ -264,6 +264,50 @@ fi
     (home, w)
 }
 
+/// A CLI that works until its terminal goes, and writes then what it writes when the person stops it.
+const WORKS: &str = r#"
+id=
+while [ "$#" -gt 0 ]; do [ "$1" = --resume ] && id=$2; shift; done
+file="$dir/$id.jsonl"
+trap 'echo "{\"type\":\"user\",\"message\":{\"content\":\"[Request interrupted by user]\"}}" >> "$file"; exit' HUP
+echo '{"type":"user","message":{"content":"long work"}}' >> "$file"
+while :; do sleep 0.05; done
+"#;
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_terminal_that_ends_with_the_daemon_is_an_agent_that_was_cut() {
+    for signal in [libc::SIGTERM, libc::SIGKILL] {
+        let (mut home, mut w) = native_then_pty(WORKS);
+        assert_eq!(w.call(interact(Place::Thread(T))), Reply::Thread(T));
+        let mut t = w.open(T);
+        w.fold(&mut t, |t| users(t) == ["m1", "long work"]);
+        assert!(t.page.turns.last().unwrap().end.is_none());
+        assert_eq!(unsafe { libc::kill(home.pid() as i32, signal) }, 0);
+        match signal {
+            libc::SIGTERM => home.wait(),
+            _ => home.kill(),
+        }
+        let mut cmd = crate::terminal::with_shells(&home);
+        cmd.env("BATTLECRUISER_CLAUDE", home.path("override"));
+        let mut w = home.spawn(cmd);
+        assert!(shell(&mut w).interrupted.contains(&T), "signal {signal}");
+        let go_on = Call::Resume {
+            thread: T,
+            go_on: true,
+        };
+        assert_eq!(w.call(go_on), Reply::Done);
+        let t = w.ended();
+        assert_eq!(outcome(&t), &Outcome::Completed);
+        assert!(users(&t).last().unwrap().contains("Your turn was cut"));
+        let args = home.read("native-args");
+        let last = args.lines().last().unwrap();
+        assert!(last.contains(&format!("--resume {NATIVE_ID} ")));
+        assert!(shell(&mut w).interrupted.is_empty());
+        home.stop(true);
+    }
+}
+
 #[test]
 fn native_terminal_native_resumes_the_same_session_twice() {
     let (mut home, mut w) = native_then_pty(STAND_IN);

@@ -41,6 +41,14 @@ pub(crate) fn busy(message: &str) -> CallError {
     }
 }
 
+/// The end of the daemon ends the terminals too, and what a CLI writes then looks as if the person had stopped it.
+fn cut(c: &Core, outcome: Outcome) -> Outcome {
+    match outcome {
+        Outcome::Stopped if c.goes_down() => Outcome::Failed(Failure::DaemonStopped),
+        outcome => outcome,
+    }
+}
+
 pub(super) fn occupied() -> CallError {
     busy("This agent is running in a terminal. Select Native in the desktop window to resume here.")
 }
@@ -368,6 +376,10 @@ impl Run {
                 self.changed();
             }
         }
+        let event = match event {
+            Event::TurnEnded(outcome) => Event::TurnEnded(cut(c, outcome)),
+            event => event,
+        };
         // Never forward protocol controls, approvals or prompts to a terminal.
         match event {
             Event::Session(_)
@@ -456,7 +468,7 @@ impl Run {
         if closing.is_some() {
             self.close(c)?;
         } else {
-            self.release(c, Outcome::Stopped, false)?;
+            self.release(c, cut(c, Outcome::Stopped), false)?;
         }
         let owner = self.live.interactive.take();
         self.switched = None;

@@ -803,6 +803,11 @@ impl Core {
         self.running() + shells.count() as u32
     }
 
+    /// It ends, and no next daemon goes on with the agents.
+    fn goes_down(&self) -> bool {
+        self.stopping && self.next_program.is_none()
+    }
+
     fn running(&self) -> u32 {
         let busy = self.active.values().filter(|r| r.busy()).count();
         (busy + self.starting.len()) as u32

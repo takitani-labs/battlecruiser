@@ -307,7 +307,7 @@ impl Core {
     }
 
     fn push_disabled(&self) -> bool {
-        (self.stopping && self.next_program.is_none()) || self.door.access == Access::Off
+        self.goes_down() || self.door.access == Access::Off
     }
 
     fn push_key(&self) -> Sql<Option<Vec<u8>>> {
