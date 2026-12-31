@@ -119,11 +119,13 @@ pub async fn serve(
     let microphone = Microphone::new(Handle::current(), env.clone(), scratch.clone(), tx.clone());
     let translator = translation::Service::new(env.clone());
     let homes = watch::Sender::default();
+    let pictures = Arc::new(Pictures::new(dir.join("pictures")));
     let terminals = Arc::new(Terminals::new(
         env.clone(),
         tx.clone(),
         dir.join("screens"),
         homes.subscribe(),
+        pictures.clone(),
     ));
     let (kept, listener) = match taken {
         Some(taken) => {
@@ -137,7 +139,7 @@ pub async fn serve(
         rt: Handle::current(),
         env,
         engines,
-        pictures: Arc::new(Pictures::new(dir.join("pictures"))),
+        pictures,
         browser: Browser::new(dir, crate::browser::directory()),
         microphone,
         translator,
@@ -622,6 +624,10 @@ impl Hub {
             Out::TakeFile(left) => self.outputs.take(left),
             Out::LetGo(item) => self.outputs.let_go(item),
             Out::Read(item, path) => self.outputs.keep(item, path),
+            Out::RecoverPictures(job) => {
+                let pictures = self.pictures.clone();
+                self.blocking(move || Some(job.run(&pictures)));
+            }
             Out::CloseAgent(instance, force) => self.terminals.close_agent(instance, force),
             Out::EndShell(thread) => {
                 let terminals = self.terminals.clone();

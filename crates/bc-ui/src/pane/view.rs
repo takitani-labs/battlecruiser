@@ -10,8 +10,8 @@ use crate::keys::{self, context};
 use crate::names::logo;
 use crate::theme::{CARD, CONTROL, HEIGHT, LOW, NEW_COLUMN, Palette, Themed as _, column};
 use crate::widgets::{
-    Focusable as _, Look, Type as _, avatar, button, chip, field as frame, fitted, icon, input,
-    popover,
+    Focusable as _, Look, Type as _, action, avatar, button, chip, field as frame, fitted, icon,
+    input, popover,
 };
 use bc_proto::{Account, Call, Config, Mode, Place, ProjectId};
 use gpui::{
@@ -303,14 +303,20 @@ impl Pane {
             (account.zip(config.as_ref())).map_or(Efforts::Offered, |(a, c)| efforts(a, c));
         let later = efforts == Efforts::Later;
         let effort = effort_label(account, config.as_ref());
-        let look = self.send_look();
+        let hybrid = self.hybrid(cx);
+        let look = if hybrid && !self.can_submit(cx) {
+            Look::Off
+        } else {
+            self.send_look()
+        };
         let ink = if look == Look::Primary {
             p.on_primary
         } else {
             p.text_3
         };
         let controls = div()
-            .h(px(HEIGHT))
+            .min_h(px(HEIGHT))
+            .when(hybrid, |d| d.flex_wrap())
             .flex()
             .items_center()
             .gap(px(8.))
@@ -326,6 +332,23 @@ impl Pane {
                     .flex_none()
                     .gap(px(8.))
                     .ml_auto()
+                    .when(hybrid, |d| {
+                        d.child(
+                            action("hybrid-terminal", Look::Ghost, cx)
+                                .debug_selector(|| "menus and permissions".into())
+                                .w(px(28.))
+                                .px_0()
+                                .justify_center()
+                                .child(icon("icons/square-terminal.svg", 16., p.text_2))
+                                .tooltip(crate::widgets::unless_covered(|w, cx| {
+                                    Tooltip::new("Open Terminal for menus and permissions")
+                                        .build(w, cx)
+                                }))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.choose_view(AgentView::Terminal, window, cx);
+                                })),
+                        )
+                    })
                     .children(self.translator(cx))
                     .children(self.microphone(cx))
                     .child(
@@ -343,7 +366,9 @@ impl Pane {
         } else {
             (column(cx), 12., 8., 40.)
         };
-        let sending = self.current().is_some_and(|s| s.draft.locked());
+        let sending = self
+            .current()
+            .is_some_and(|s| s.draft.locked() || s.submitting);
         let offered = self.suggestion(cx).is_some();
         let field = div()
             .key_context(if offered {
@@ -413,7 +438,8 @@ impl Pane {
                 } else if this.dismiss_suggestion(cx) {
                     keys::stepped(cx);
                     cx.stop_propagation();
-                } else if this.current().is_some_and(|s| s.draft.is_empty())
+                } else if !this.hybrid(cx)
+                    && this.current().is_some_and(|s| s.draft.is_empty())
                     && this
                         .conversation(cx)
                         .is_some_and(|t| t.live.asks.is_empty())
@@ -438,7 +464,9 @@ impl Pane {
                     .min_h(px(field_min_h))
                     .items_start(),
             );
-        let error = self.refusal(cx).or_else(|| self.current()?.draft.fault()).or_else(|| {
+        let error = self.refusal(cx).or_else(|| {
+            (hybrid && !self.current()?.draft.tiles.is_empty()).then(|| "Switch to Native to send attachments.".into())
+        }).or_else(|| self.current()?.draft.fault()).or_else(|| {
             (self.current()?.draft.pending() && *store.link() != crate::store::Link::Online)
                 .then(|| "There is no connection to the daemon. Pictures will be saved when it returns.".into())
         });
@@ -572,7 +600,7 @@ impl Render for Pane {
                                     .child(transcript)
                                     .child(rail),
                             )
-                            .child(self.hybrid_deck(window, cx));
+                            .child(self.deck(window, cx));
                     }
                     let history = div()
                         .relative()

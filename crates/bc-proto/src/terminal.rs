@@ -28,6 +28,8 @@ pub enum Call {
     Input(Input),
     /// `Done`. One message from the Hybrid composer, in an attached agent terminal only.
     Submit(String),
+    /// `Done`. Reopen the idle agent with these settings, keeping its saved session.
+    Restart(Box<crate::Config>),
     /// `Done`. For all clients.
     Resize(Size),
     /// `Done`. For programs that ask, as some choose their own by them. The last client that says it counts.

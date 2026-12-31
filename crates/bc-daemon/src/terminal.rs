@@ -81,7 +81,7 @@ impl Caller {
         self.send(result);
     }
 
-    /// Its connection is about to end, and that says all.
+    /// The caller will hear from the core or see its connection end.
     fn forget(mut self) {
         self.replied = true;
     }
@@ -148,6 +148,7 @@ pub struct Terminals {
     env: Env,
     hub: Sender,
     in_use: InUse,
+    pictures: Arc<crate::pictures::Pictures>,
     /// What the shells showed when the daemon stopped. The next ones start under that.
     screens: PathBuf,
     /// Since when systemd does not answer.
@@ -233,11 +234,18 @@ impl Inner {
 }
 
 impl Terminals {
-    pub fn new(env: Env, hub: Sender, screens: PathBuf, in_use: InUse) -> Self {
+    pub fn new(
+        env: Env,
+        hub: Sender,
+        screens: PathBuf,
+        in_use: InUse,
+        pictures: Arc<crate::pictures::Pictures>,
+    ) -> Self {
         Self {
             env: bc_engine::clean(env, &OTHERS),
             hub,
             in_use,
+            pictures,
             screens,
             silent: Mutex::default(),
             inner: Mutex::default(),

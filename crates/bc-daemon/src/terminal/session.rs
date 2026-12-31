@@ -106,6 +106,8 @@ pub(super) struct Follow {
     keys: InputState,
     #[serde(default)]
     fresh: bool,
+    #[serde(default)]
+    hybrid_prompt: bool,
     #[serde(skip)]
     behind: bool,
 }
@@ -121,7 +123,7 @@ struct InputState {
     #[serde(default)]
     confirmation: bool,
     #[serde(skip)]
-    warned: Option<Client>,
+    warned: Option<(Client, Option<bc_proto::AccountId>)>,
 }
 
 impl InputState {
@@ -212,6 +214,7 @@ impl Follow {
             ));
         }
         let paste = KeyInput::Paste(text);
+        self.hybrid_prompt = true;
         self.keys.typed(&paste);
         self.keys.typed(&KeyInput::Key {
             key: Key::Enter,
@@ -271,13 +274,22 @@ impl Follow {
             let result = catch_unwind(AssertUnwindSafe(|| {
                 self.journal.drain(pid, finish, |batch| events.push(batch))
             }));
-            for batch in events {
+            for mut batch in events {
                 changed = true;
                 self.fresh = false;
+                terminals.pictures.take_in(&mut batch);
+                let mut suggest = false;
                 for event in &batch {
                     self.keys.recorded(event);
+                    if let Event::TurnEnded(outcome) = event {
+                        suggest = std::mem::take(&mut self.hybrid_prompt)
+                            && matches!(outcome, bc_proto::Outcome::Completed);
+                    }
                 }
                 let _ = send(News::Records(batch)).await;
+                if suggest && !last && !self.switching {
+                    let _ = send(News::Suggest).await;
+                }
             }
             self.behind = matches!(result, Ok(Ok(true)));
             match result {
@@ -304,6 +316,7 @@ impl Follow {
         id: ThreadId,
         pid: i32,
         client: Option<Client>,
+        restart: Option<bc_proto::AccountId>,
     ) -> Result<(), CallError> {
         self.read(terminals, id, pid, false).await;
         if self.switching || self.detached {
@@ -313,7 +326,7 @@ impl Follow {
         }
         if self.behind || self.journal.unfinished() {
             return Err(busy(
-                "The transcript is catching up. Try Native again in a moment.",
+                "The transcript is catching up. Try again in a moment.",
             ));
         }
         if self.keys.submitted != 0 || self.keys.draft && !self.keys.uncertain {
@@ -323,7 +336,7 @@ impl Follow {
         }
         // This follows the last batch on the same channel. No key is delivered while we wait.
         let (reply, answer) = tokio::sync::oneshot::channel();
-        let check = Input::Interactive(id, self.instance, News::CanReturn(reply));
+        let check = Input::Interactive(id, self.instance, News::CanReturn(restart, reply));
         terminals
             .hub
             .send(check.into())
@@ -336,22 +349,21 @@ impl Follow {
             || self.switching
             || self.detached
         {
-            return Err(busy(
-                "The session is changing. Try Native again in a moment.",
-            ));
+            return Err(busy("The session is changing. Try again in a moment."));
         }
         let confirm =
             matches!(&self.journal, Journal::Acp(journal) if journal.needs_confirmation());
+        let client = client.map(|id| (id, restart));
         if (self.keys.uncertain || confirm)
             && (client.is_none() || std::mem::replace(&mut self.keys.warned, client) != client)
         {
             if confirm {
                 return Err(busy(
-                    "Gemini may still be working. Check the terminal and select Native again only if Gemini has finished and the prompt is empty.",
+                    "Gemini may still be working. Check the terminal and try again only if Gemini has finished and the prompt is empty.",
                 ));
             }
             return Err(busy(
-                "Check the terminal prompt. Select Native again to discard any unsaved input.",
+                "Check the terminal prompt. Repeat the action to discard any unsaved input.",
             ));
         }
         Ok(())
@@ -360,6 +372,7 @@ impl Follow {
 
 enum Departure {
     Native(Caller),
+    Restart(Caller, Box<bc_proto::Config>),
     Close(bool),
 }
 
@@ -478,6 +491,7 @@ pub fn run(
                         switching: false,
                         keys: InputState::default(),
                         fresh,
+                        hybrid_prompt: false,
                         behind: false,
                     };
                     Ok((
@@ -561,6 +575,14 @@ pub fn run(
             runtime.block_on(follow.read(terminals, id, pid, true));
         }
         terminals.lock().agents.remove(&follow.instance);
+        if let Some(Departure::Restart(caller, config)) = returning {
+            if follow.detached {
+                news(follow.instance, News::Returned);
+                return caller.reply(Err(busy("The transcript disconnected. Check the saved session before reopening the terminal.")));
+            }
+            news(follow.instance, News::Restart(caller.token, config));
+            return caller.forget();
+        }
         if let Some(Departure::Native(caller)) = returning {
             news(follow.instance, News::Returned);
             if follow.detached {
@@ -605,9 +627,12 @@ impl Session {
         let mut poll = Instant::now() + LOOK;
         while !self.ended {
             if let Some(departure) = self.returning.take() {
-                let client = match &departure {
-                    Departure::Native(caller) => Some(caller.client()),
-                    Departure::Close(false) => None,
+                let (client, restart) = match &departure {
+                    Departure::Native(caller) => (Some(caller.client()), None),
+                    Departure::Restart(caller, config) => {
+                        (Some(caller.client()), Some(config.account))
+                    }
+                    Departure::Close(false) => (None, None),
                     Departure::Close(true) => {
                         self.returning = Some(departure);
                         break;
@@ -618,11 +643,11 @@ impl Session {
                         Err(error(ErrorCode::Gone))
                     } else if !self.input.is_empty() {
                         Err(busy(
-                            "The terminal is still receiving input. Try Native again in a moment.",
+                            "The terminal is still receiving input. Try again in a moment.",
                         ))
                     } else if let Some(agent) = &mut self.agent {
                         agent
-                            .can_return(terminals, id, shell.process.id(), client)
+                            .can_return(terminals, id, shell.process.id(), client, restart)
                             .await
                     } else {
                         Err(error(ErrorCode::Denied))
@@ -630,13 +655,15 @@ impl Session {
                 let why = if let Err(why) = result {
                     why
                 } else if !commands.is_empty() {
-                    busy("The terminal received another request. Try Native again.")
+                    busy("The terminal received another request. Try again.")
                 } else {
                     self.returning = Some(departure);
                     break;
                 };
                 match departure {
-                    Departure::Native(caller) => caller.reply(Err(why)),
+                    Departure::Native(caller) | Departure::Restart(caller, _) => {
+                        caller.reply(Err(why))
+                    }
                     Departure::Close(_) => {
                         if let Some(follow) = &self.agent {
                             let check = Input::Interactive(id, follow.instance, News::ConfirmClose);
@@ -835,6 +862,13 @@ impl Session {
                 return;
             }
             Call::Lines { from, to } => Reply::Lines(self.emulator.lines(from, to)),
+            Call::Restart(config) => {
+                if self.agent.is_none() {
+                    return caller.reply(Err(error(ErrorCode::Denied)));
+                }
+                self.returning = Some(Departure::Restart(caller, config));
+                return;
+            }
             Call::Input(_) | Call::Submit(_) if self.input.len() >= MAX_UNREAD => {
                 return caller.reply(Err(error(ErrorCode::Busy)));
             }

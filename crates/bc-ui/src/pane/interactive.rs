@@ -1,14 +1,12 @@
 use super::*;
-use crate::keys;
 use crate::panel::{View as _, terminal::Terminal};
-use crate::theme::{CARD, Themed as _, column};
-use crate::widgets::{Look, Spinner, Type as _, action, button, field, icon, input, pill};
+use crate::theme::Themed as _;
+use crate::widgets::{Spinner, Type as _, pill};
 use bc_proto::{Feature, Interactive, Reply};
 use gpui::{
     Div, InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
     div, prelude::FluentBuilder as _, px,
 };
-use gpui_component::input::Enter;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum AgentView {
@@ -30,10 +28,14 @@ impl Pane {
         self.conversation(cx)?.live.interactive
     }
 
-    fn agent_working(&self, cx: &App) -> bool {
+    pub(super) fn agent_working(&self, cx: &App) -> bool {
         self.conversation(cx).is_some_and(|t| {
             t.live.activity != bc_proto::Activity::Resting || !t.live.background.is_empty()
         })
+    }
+
+    pub(super) fn can_compose(&self, cx: &App) -> bool {
+        !self.read_only(cx) || self.hybrid(cx)
     }
 
     pub(super) fn read_only(&self, cx: &App) -> bool {
@@ -61,9 +63,9 @@ impl Pane {
     pub(super) fn sync_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(owner) = self.owner(cx) {
             let working = self.agent_working(cx);
-            if self.dictates_here() {
+            if !self.hybrid(cx) && self.dictates_here() {
                 self.drop_dictation(cx);
-            } else if self.is_dictating() {
+            } else if !self.dictates_here() && self.is_dictating() {
                 self.finish_dictation(cx);
             }
             if let Some(place) = self.place()
@@ -86,7 +88,7 @@ impl Pane {
                     local.terminal_error = None;
                 }
             }
-            if self.translates_here() {
+            if !self.hybrid(cx) && self.translates_here() {
                 self.translation = None;
             }
         }
@@ -145,7 +147,7 @@ impl Pane {
         }
     }
 
-    fn can_submit(&self, cx: &App) -> bool {
+    pub(super) fn can_submit(&self, cx: &App) -> bool {
         self.hybrid(cx)
             && self.terminal.is_some()
             && self
@@ -155,6 +157,7 @@ impl Pane {
             && *self.store.read(cx).link() == Link::Online
             && self.current().is_some_and(|l| {
                 !l.submitting
+                    && !l.configuring
                     && l.returning.is_none()
                     && !l.draft.locked()
                     && l.draft.tiles.is_empty()
@@ -162,7 +165,24 @@ impl Pane {
             })
     }
 
-    fn submit_hybrid(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn send_hybrid(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ends_dictation(cx)
+            || self.translates_here()
+            || !self.can_submit(cx)
+            || message::composing(&self.field, window, cx)
+        {
+            return;
+        }
+        let (Some(place), Some(config)) = (self.place(), self.config(cx)) else {
+            return;
+        };
+        if !self.translate_for_send(place, config, window, cx) {
+            self.submit_hybrid(window, cx);
+        }
+        self.focus_composer(window, cx);
+    }
+
+    pub(super) fn submit_hybrid(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_submit(cx) || message::composing(&self.field, window, cx) {
             return;
         }
@@ -202,96 +222,6 @@ impl Pane {
         });
     }
 
-    pub(super) fn hybrid_deck(&self, window: &Window, cx: &Context<Self>) -> Div {
-        let p = cx.palette();
-        let ready = self.can_submit(cx);
-        let sending = self.current().is_some_and(|l| l.submitting);
-        let error = self.current().and_then(|l| {
-            if l.draft.tiles.is_empty() {
-                l.draft.fault()
-            } else {
-                Some("Switch to Native to send attachments.".into())
-            }
-        });
-        let editor = div()
-            .debug_selector(|| "hybrid field".into())
-            .px(px(4.))
-            .capture_action(cx.listener(|this, key: &Enter, window, cx| {
-                if !key.shift {
-                    cx.stop_propagation();
-                    if !keys::held(cx) {
-                        this.submit_hybrid(window, cx);
-                    }
-                }
-            }))
-            .child(
-                input(&self.field, sending, cx)
-                    .prose()
-                    .min_h(px(40.))
-                    .items_start(),
-            );
-        let controls = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .child(
-                action("hybrid-terminal", Look::Ghost, cx)
-                    .debug_selector(|| "menus and permissions".into())
-                    .child(icon("icons/square-terminal.svg", 16., p.text_2))
-                    .child("Menus and permissions")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.choose_view(AgentView::Terminal, window, cx);
-                    })),
-            )
-            .when(self.agent_working(cx), |d| {
-                d.child(Spinner).child("Working…")
-            })
-            .child(
-                button(
-                    "hybrid-send",
-                    "Send",
-                    if ready { Look::Primary } else { Look::Off },
-                    cx,
-                )
-                .ml_auto()
-                .debug_selector(|| "hybrid send".into())
-                .child(icon(
-                    "icons/arrow-up.svg",
-                    16.,
-                    if ready { p.on_primary } else { p.text_3 },
-                ))
-                .when(ready, |d| {
-                    d.on_click(cx.listener(|this, _, window, cx| {
-                        this.submit_hybrid(window, cx);
-                    }))
-                }),
-            );
-        let focused = self.field.focus_handle(cx).is_focused(window);
-        div()
-            .flex_none()
-            .flex()
-            .justify_center()
-            .px(px(16.))
-            .pt(px(8.))
-            .pb(px(16.))
-            .child(
-                field(focused, cx)
-                    .w_full()
-                    .max_w(px(column(cx)))
-                    .min_w_0()
-                    .p(px(12.))
-                    .bg(p.raised)
-                    .rounded(px(CARD))
-                    .t14()
-                    .when_some(error, |d, text| {
-                        d.child(div().t13().text_color(p.fault).pb(px(4.)).child(text))
-                    })
-                    .child(editor)
-                    .child(div().h(px(8.)))
-                    .child(controls),
-            )
-    }
-
     fn return_to_native(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(place) = self.place() else { return };
         let Some(Interactive {
@@ -325,15 +255,30 @@ impl Pane {
         });
     }
 
-    fn choose_view(&mut self, view: AgentView, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn choose_view(
+        &mut self,
+        view: AgentView,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.store.read(cx).foreground || !self.offers_terminal(cx) {
             return;
         }
         let Some(place) = self.place() else { return };
         if self.owner(cx).is_some() {
             let local = self.local.entry(place).or_default();
+            if local.configuring || local.returning.is_some() {
+                return;
+            }
             local.view = view;
+            self.menu = None;
             local.terminal_error = None;
+            if view != AgentView::Hybrid {
+                if self.dictates_here() {
+                    self.finish_dictation(cx);
+                }
+                self.leaves_translation(cx);
+            }
             self.focus_composer(window, cx);
             cx.notify();
             return;
@@ -397,6 +342,7 @@ impl Pane {
         let view = local.view;
         let opening = owner.is_some_and(|o| !o.ready) || local.opening_terminal;
         let returning = local.returning.is_some();
+        let restarting = owner.is_some() && local.configuring;
         let p = cx.palette();
         let mut row = div()
             .w_full()
@@ -420,22 +366,32 @@ impl Pane {
                 .debug_selector(move || name.into())
                 .when(active, |d| d.bg(p.primary).text_color(p.on_primary))
                 .child(name)
-                .when(!opening && !returning && !active && !detached, |d| {
-                    d.on_click(cx.listener(move |this, _, window, cx| match choice {
-                        Some(view) => this.choose_view(view, window, cx),
-                        None => this.return_to_native(window, cx),
-                    }))
-                });
+                .when(
+                    !opening && !returning && !restarting && !active && !detached,
+                    |d| {
+                        d.on_click(cx.listener(move |this, _, window, cx| match choice {
+                            Some(view) => this.choose_view(view, window, cx),
+                            None => this.return_to_native(window, cx),
+                        }))
+                    },
+                );
             row = row.child(crate::features::menu(button, Feature::Terminal));
         }
-        Some(row.when(opening || returning, |d| {
-            d.when(*self.store.read(cx).link() == Link::Online, |d| {
-                d.child(Spinner)
-            })
+        let waiting = opening || returning || restarting;
+        let working = self.hybrid(cx) && self.agent_working(cx);
+        Some(row.when(waiting || working, |d| {
+            d.when(
+                waiting && *self.store.read(cx).link() == Link::Online,
+                |d| d.child(Spinner),
+            )
             .child(if returning {
                 "Returning to Native…"
-            } else {
+            } else if restarting {
+                "Reopening terminal…"
+            } else if opening {
                 "Opening terminal…"
+            } else {
+                "Working"
             })
         }))
     }

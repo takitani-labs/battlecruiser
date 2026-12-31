@@ -11,6 +11,9 @@ async fn a_client_gets_what_the_daemon_said_before_it_ended() {
             hub.clone(),
             folder.path().into(),
             tokio::sync::watch::channel(Default::default()).1,
+            Arc::new(crate::pictures::Pictures::new(
+                folder.path().join("pictures"),
+            )),
         );
         let terminals = Arc::new(terminals);
         let (mut window, stream) = Stream::pair().unwrap();

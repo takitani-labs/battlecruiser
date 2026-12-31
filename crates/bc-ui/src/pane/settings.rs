@@ -382,7 +382,7 @@ impl Pane {
                 let running = self.conversation(cx).map_or(in_turn(thread.state), |t| {
                     t.page.turns.last().is_some_and(|turn| turn.end.is_none())
                 });
-                if running
+                if (running || self.owner(cx).is_some())
                     && store
                         .account(thread.config.account)
                         .is_some_and(|a| a.present)
@@ -445,7 +445,38 @@ impl Pane {
     }
 
     /// What a change of the settings costs, or why there can be none, and what is still to come.
+    fn settings_locked(&self, cx: &App) -> bool {
+        self.running(cx)
+            || self.current().is_none_or(|s| {
+                s.configuring || s.draft.locked() || s.submitting || s.returning.is_some()
+            })
+            || self.hybrid(cx)
+                && (self.terminal.is_none()
+                    || self.agent_working(cx)
+                    || self.translates_here()
+                    || self.dictates_here())
+    }
+
+    fn needs_native(&self, what: Setting, cx: &App) -> bool {
+        what == Setting::Account
+            && self.hybrid(cx)
+            && self.conversation(cx).is_some_and(|t| {
+                !t.live.sessions.is_empty()
+                    || !t.page.turns.is_empty()
+                    || t.live.interactive.is_some_and(|o| o.recorded)
+            })
+    }
+
     fn note(&self, what: Setting, cx: &App) -> String {
+        if self.hybrid(cx) {
+            if self.needs_native(what, cx) {
+                return "Select Native to change the account for this saved session.".into();
+            }
+            if self.settings_locked(cx) {
+                return "Wait for the current task to finish before changing settings.".into();
+            }
+            return "Changing this setting reopens the terminal with the same session.".into();
+        }
         let live = self.conversation(cx).map(|t| &t.live);
         let asks = live.is_some_and(|live| !live.asks.is_empty());
         let background = live.map_or(0, |live| live.background.len());
@@ -523,11 +554,7 @@ impl Pane {
         }
         if let Some(menu) = &self.menu
             && (menu.config != self.config(cx)
-                || menu.disabled
-                    != (self.running(cx)
-                        || self
-                            .current()
-                            .is_some_and(|s| s.configuring || s.draft.locked()))
+                || menu.disabled != (self.settings_locked(cx) || self.needs_native(menu.what, cx))
                 || menu.note != self.note(menu.what, cx))
         {
             self.refresh_picker(window, cx);
@@ -541,17 +568,16 @@ impl Pane {
     }
 
     pub fn pick(&mut self, what: Setting, window: &mut Window, cx: &mut Context<Self>) {
-        if self.read_only(cx) || !self.store.read(cx).foreground {
+        if !self.can_compose(cx) || !self.store.read(cx).foreground {
             return;
         }
-        let Some(local) = self.current() else { return };
         let config = self.config(cx);
         let what = if config.is_none() {
             Setting::Account
         } else {
             what
         };
-        let disabled = self.running(cx) || local.configuring || local.draft.locked();
+        let disabled = self.settings_locked(cx) || self.needs_native(what, cx);
         let note = self.note(what, cx);
         let store = self.store.read(cx);
         if what == Setting::Effort
@@ -733,11 +759,7 @@ impl Pane {
         let Some(account) = store.account(config.account).filter(|a| a.in_use()) else {
             return;
         };
-        if self.running(cx)
-            || self
-                .current()
-                .is_some_and(|s| s.configuring || s.draft.locked())
-        {
+        if self.settings_locked(cx) || !self.can_compose(cx) {
             return;
         }
         let previous = match place {
@@ -777,6 +799,7 @@ impl Pane {
                     Failure::SignedOut { .. } | Failure::NoSession | Failure::Limit { .. }
                 ))
             );
+        let owner = self.owner(cx);
         let local = self.local.entry(place).or_default();
         let Place::Thread(thread) = place else {
             local.fallback = fallback;
@@ -794,13 +817,21 @@ impl Pane {
         if row.config == config {
             return;
         }
-        let changed = row.config.account != config.account;
+        let changed = owner.is_none() && row.config.account != config.account;
         let resume = changed && goes_on;
         let take_unsent = changed && take_unsent;
         let revision = local.draft.revision;
         let account = config.account;
         local.configuring = true;
-        let reply = self.call(Call::Configure { thread, config }, cx);
+        let call = match owner {
+            Some(owner) => Call::AgentTerminal {
+                instance: owner.instance,
+                call: bc_proto::terminal::Call::Restart(Box::new(config)),
+            },
+            None => Call::Configure { thread, config },
+        };
+        local.draft.error = None;
+        let reply = self.call(call, cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = reply.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -815,6 +846,7 @@ impl Pane {
                             this.offer_unsent(thread, window, cx);
                         }
                         if send
+                            && owner.is_none()
                             && this.place() == Some(place)
                             && this.current().is_some_and(|s| s.draft.revision == revision)
                             && this

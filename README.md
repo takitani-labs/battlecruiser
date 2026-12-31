@@ -88,7 +88,9 @@ A panel beside the thread shows its subagents (Ctrl+Shift+S), the commands that 
 
 Choose Native, Terminal, Split or Hybrid above the conversation. In a new thread, choose an account first. Native is the default. Terminal opens the agent's interactive CLI in the conversation area. Split puts that same terminal beside the conversation and follows the records the agent saves. In Claude Code, Shift+Enter inserts a line break and Enter sends the message. Ctrl+Shift+T opens a separate shell.
 
-Hybrid gives the formatted conversation the full width of the window. Write in the field at the bottom and press Enter to send the text to the same CLI. Shift+Enter adds a line. Choose Menus and permissions to open Terminal, then Hybrid to return. Hybrid shares the Native draft. Use Native for attachments. If the CLI has no support for multiline paste, the draft stays in the field.
+Hybrid gives the formatted conversation the full width of the window. Write in the field at the bottom and press Enter to send the text to the same CLI. Shift+Enter adds a line. The terminal icon beside Translate opens the CLI for menus and permission requests. Choose Hybrid to return. Hybrid shares the Native draft, dictation, translation and next prompt suggestions. Use Native for attachments. If the CLI has no support for multiline paste, the draft stays in the field.
+
+When the agent is idle, changing the model, effort or permission mode in Hybrid reopens the CLI on the same session. To change accounts after the first message, choose Native. Pictures the agent reads appear in Pictures (Ctrl+Shift+G) when its session records include them.
 
 Close the tab to stop the CLI and keep the conversation. If the agent may still be working or the terminal has unsent input, Battlecruiser asks before stopping it.
 

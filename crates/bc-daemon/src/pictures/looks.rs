@@ -55,7 +55,7 @@ impl Pictures {
         }
     }
 
-    fn look(&self, new: NewPicture) -> Look {
+    pub(crate) fn look(&self, new: NewPicture) -> Look {
         let (kept, file, original) = match new {
             NewPicture::Kept(look) => return look,
             NewPicture::Sent {

@@ -68,6 +68,9 @@ fn home_with(shell: &str, more: &[(&str, &str)]) -> Home {
         tell,
         screens,
         tokio::sync::watch::channel(Default::default()).1,
+        Arc::new(crate::pictures::Pictures::new(
+            folder.path().join("pictures"),
+        )),
     ));
     Home {
         folder,
@@ -121,6 +124,7 @@ impl Home {
             tell,
             screens,
             tokio::sync::watch::channel(Default::default()).1,
+            self.terminals.pictures.clone(),
         ));
         self.hub = hub.into();
     }

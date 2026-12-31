@@ -752,3 +752,148 @@ exec sleep 60
     );
     home.stop(true);
 }
+
+#[test]
+fn hybrid_reopens_the_idle_session_with_its_new_settings_and_keeps_tool_images() {
+    use crate::pictures::{PNG, looked};
+    let script = r#"#!/bin/sh
+set -eu
+echo "$@" >> "$HOME/launches"
+while [ "$1" != --resume ] && [ "$1" != --session-id ]; do shift; done
+if [ "$1" = --resume ]; then exec sleep 60; fi
+dir="$CLAUDE_CONFIG_DIR/projects/$(printf %s "$PWD" | tr -c 'a-zA-Z0-9' '-')"
+mkdir -p "$dir"
+cat >> "$dir/$2.jsonl" <<'END'
+{"type":"user","message":{"content":"look at the picture"}}
+{"type":"assistant","message":{"id":"a","content":[{"type":"tool_use","id":"pic","name":"Read","input":{"file_path":"logo.png"}}],"stop_reason":"tool_use"}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"pic","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}}]}]}}
+END
+while [ ! -f finish ]; do sleep 0.05; done
+echo '{"type":"assistant","message":{"id":"b","content":[{"type":"text","text":"saved"}],"stop_reason":"end_turn"}}' >> "$dir/$2.jsonl"
+echo '{"type":"system","subtype":"turn_duration"}' >> "$dir/$2.jsonl"
+exec sleep 60
+"#;
+    let (mut home, mut w) = setup(script, false);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| !t.albums.is_empty());
+    let [picture] = looked::ids(&t)[..] else {
+        panic!("{:?}", t.albums)
+    };
+    assert_eq!(
+        looked::read(&mut w, picture, true),
+        Ok(Reply::Data(PNG.into()))
+    );
+    let instance = t.live.interactive.unwrap().instance;
+    let terminal = |call| Call::AgentTerminal { instance, call };
+    let mut config = config(1);
+    config.model = Some("opus".into());
+    config.effort = Some("high".into());
+    config.mode = Some("default".into());
+    let change = |config| terminal(Pty::Restart(Box::new(config)));
+    assert_eq!(
+        w.result(change(config.clone())).unwrap_err().code,
+        ErrorCode::Gone
+    );
+    w.call(terminal(Pty::Show(SIZE)));
+    assert_eq!(
+        w.result(change(config.clone())).unwrap_err().code,
+        ErrorCode::Busy
+    );
+    home.gate("finish");
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| t.page.turns[0].end.is_some());
+    let mut other = config.clone();
+    other.account = AccountId(2);
+    let err = w.result(change(other)).unwrap_err();
+    assert!(err.message.contains("Native"), "{err:?}");
+    assert_eq!(w.open(T).live.interactive.unwrap().instance, instance);
+    assert_eq!(w.call(change(config.clone())), Reply::Done);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| {
+        t.live
+            .interactive
+            .is_some_and(|o| o.ready && o.instance != instance)
+    });
+    until(WAIT, || {
+        (home.read("launches").lines().count() == 2).then_some(())
+    });
+    let invocations = home.read("launches");
+    let [first, second] = invocations.lines().collect::<Vec<_>>()[..] else {
+        panic!("{invocations}")
+    };
+    let id = first
+        .split_once("--session-id ")
+        .unwrap()
+        .1
+        .split_whitespace()
+        .next()
+        .unwrap();
+    for flag in [
+        "--model opus",
+        "--effort high",
+        "--permission-mode manual",
+        &format!("--resume {id}"),
+    ] {
+        assert!(second.contains(flag), "{second}");
+    }
+    assert_eq!(shell(&mut w).threads[0].config, config);
+    assert_eq!(users(&t), ["look at the picture"]);
+    assert_eq!(looked::ids(&t), [picture]);
+    assert_eq!(
+        looked::read(&mut w, picture, false),
+        Ok(Reply::Data(PNG.into()))
+    );
+    assert_eq!(
+        w.call(Call::CloseThread {
+            thread: T,
+            stop: false
+        }),
+        Reply::Done
+    );
+    home.stop(true);
+}
+
+#[test]
+fn hybrid_recovers_missing_reads_from_the_same_journal_without_guessing_between_versions() {
+    use crate::pictures::looked;
+    let script = r#"#!/bin/sh
+set -eu
+while [ "$1" != --session-id ]; do shift; done
+dir="$CLAUDE_CONFIG_DIR/projects/$(printf %s "$PWD" | tr -c 'a-zA-Z0-9' '-')"
+mkdir -p "$dir"
+cat >> "$dir/$2.jsonl" <<END
+{"type":"user","sessionId":"$2","cwd":"$PWD","message":{"content":"read the pictures"}}
+{"type":"assistant","sessionId":"$2","cwd":"$PWD","message":{"id":"a","content":[{"type":"tool_use","id":"one","name":"Read","input":{"file_path":"logo.png"}},{"type":"tool_use","id":"two","name":"Read","input":{"file_path":"changed.png"}},{"type":"tool_use","id":"three","name":"Read","input":{"file_path":"changed.png"}}],"stop_reason":"tool_use"}}
+{"type":"user","sessionId":"$2","cwd":"$PWD","message":{"content":[{"type":"tool_result","tool_use_id":"one","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}}]},{"type":"tool_result","tool_use_id":"two","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}}]},{"type":"tool_result","tool_use_id":"three","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgoA"}}]}]}}
+{"type":"assistant","sessionId":"$2","cwd":"$PWD","message":{"id":"b","content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"}}
+{"type":"system","sessionId":"$2","cwd":"$PWD","subtype":"turn_duration"}
+END
+"#;
+    let (mut home, mut w) = setup(script, false);
+    let mut original = w.open(T);
+    w.fold(&mut original, |t| {
+        t.live.interactive.is_none() && t.albums.len() == 3
+    });
+    assert_eq!(looked::ids(&original).len(), 3);
+    home.stop(true);
+    let db = rusqlite::Connection::open(home.path("state/state.db")).unwrap();
+    let missing = r#"{"kept":{"Err":"The picture was not kept."}}"#;
+    assert_eq!(
+        db.execute(
+            "UPDATE items SET parts=json_set(parts,'$[0].picture',json(?1)),
+            album=json_set(album,'$.looks[0]',json(?1)) WHERE album IS NOT NULL",
+            [missing]
+        )
+        .unwrap(),
+        3
+    );
+    drop(db);
+    let mut w = home.start();
+    let mut recovered = w.open(T);
+    w.fold(&mut recovered, |t| !looked::ids(t).is_empty());
+    assert_eq!(looked::ids(&recovered), [looked::ids(&original)[0]]);
+    assert_eq!(recovered.albums[0], original.albums[0]);
+    assert_eq!(w.open(T), recovered);
+    assert_eq!(users(&recovered), ["read the pictures"]);
+    home.stop(true);
+}

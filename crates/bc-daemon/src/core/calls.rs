@@ -360,6 +360,8 @@ impl Core {
                     if self.is_phone(token.0) {
                         value.subagents.clear();
                         value.albums.clear();
+                    } else {
+                        self.recover_pictures(thread, &value.albums)?;
                     }
                     self.clients.entry(token.0).or_default().open.insert(thread);
                     Ok(Reply::Opened(value))

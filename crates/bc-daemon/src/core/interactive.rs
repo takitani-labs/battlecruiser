@@ -11,7 +11,9 @@ pub struct Claim {
 pub enum News {
     Switched(Option<Claim>),
     Ready,
-    CanReturn(oneshot::Sender<Result<(), CallError>>),
+    CanReturn(Option<AccountId>, oneshot::Sender<Result<(), CallError>>),
+    Restart(Token, Box<Config>),
+    Suggest,
     ConfirmClose,
     Returned,
     Detached,
@@ -88,6 +90,9 @@ impl Core {
     pub(super) fn interactive(&mut self, id: ThreadId, instance: RequestId, news: News) -> Sql<()> {
         let owner = self.active.get(&id).and_then(|r| r.live.interactive);
         if owner.is_none_or(|owner| owner.instance != instance) {
+            if let News::Restart(token, _) = news {
+                self.reply(token, Err(error(ErrorCode::Gone)));
+            }
             return Ok(());
         }
         self.edit(id, |r, c| {
@@ -121,15 +126,17 @@ impl Core {
                     }
                     r.changed();
                 }
-                News::CanReturn(reply) => {
+                News::CanReturn(restart, reply) => {
                     let result = if c.stopping || c.next_program.is_some() || !owner.is_some_and(|o| o.ready) {
                         Err(busy("Wait for the terminal to finish opening."))
                     } else if owner.is_some_and(|o| o.detached) || r.switched.is_some() {
                         Err(busy("The session changed. Exit the agent in its terminal to keep the original conversation separate."))
                     } else if r.working() || r.waiting().next().is_some() {
-                        Err(busy("The agent is still working. Wait for it to finish, then select Native again."))
+                        Err(busy("The agent is still working. Wait for it to finish before trying again."))
                     } else if owner.is_some_and(|o| o.recorded) && !r.live.sessions.contains(&r.row.config.account) {
                         Err(busy("Waiting for the agent to save this session."))
+                    } else if let Some(account) = restart {
+                        r.can_restart(c, account)?
                     } else if let Some(why) = c.unavailable(r.row.config.account)? {
                         Err(why)
                     } else {
@@ -153,6 +160,30 @@ impl Core {
                 News::Returned => {
                     r.live.interactive = None;
                     r.terminal_ended(c, None)?;
+                }
+                News::Restart(token, config) => {
+                    let allowed = r.can_restart(c, config.account)?;
+                    r.live.interactive = None;
+                    r.terminal_ended(c, None)?;
+                    let result = if let Err(why) = allowed {
+                        Err(why)
+                    } else {
+                        let before = std::mem::replace(&mut r.row.config, (*config).clone());
+                        let result = r.interact(c, &config)?.map(|_| Reply::Done);
+                        if result.is_err() {
+                            r.row.config = before;
+                        }
+                        result
+                    };
+                    r.resolved.push((token, result));
+                }
+                News::Suggest => {
+                    if let Some((turn, Some(_))) = r.last
+                        && !r.working() && r.closing.is_none()
+                        && !db::off(&c.db)?.contains(&Feature::NextPrompt)
+                    {
+                        c.brief_turn(id, turn, &Outcome::Completed)?;
+                    }
                 }
                 News::Detached => r.detach_terminal(c)?,
                 News::Records(events) => {
@@ -179,6 +210,29 @@ impl Core {
 }
 
 impl Run {
+    fn can_restart(&self, c: &Core, account: AccountId) -> Sql<Result<(), CallError>> {
+        if self.closing.is_some()
+            || self.working()
+            || self.waiting().next().is_some()
+            || self.live.interactive.is_none_or(|o| o.detached || !o.ready)
+            || self.switched.is_some()
+        {
+            return Ok(Err(busy(
+                "Wait for the terminal to finish before changing settings.",
+            )));
+        }
+        if account != self.row.config.account
+            && (self.last.is_some()
+                || !self.live.sessions.is_empty()
+                || self.live.interactive.is_some_and(|o| o.recorded))
+        {
+            return Ok(Err(busy(
+                "This session belongs to the current account. Select Native to change accounts.",
+            )));
+        }
+        Ok(c.cannot_interact(account)?.map_or(Ok(()), Err))
+    }
+
     pub(super) fn close_agent(
         &mut self,
         c: &mut Core,

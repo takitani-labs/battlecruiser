@@ -662,6 +662,9 @@ impl Pane {
     }
 
     pub(super) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hybrid(cx) {
+            return self.send_hybrid(window, cx);
+        }
         if self.read_only(cx) {
             return;
         }
@@ -976,7 +979,7 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.read_only(cx) {
+        if !self.can_compose(cx) {
             return;
         }
         let key = &event.keystroke;

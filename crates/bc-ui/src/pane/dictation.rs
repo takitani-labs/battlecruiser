@@ -240,7 +240,7 @@ impl Pane {
 
     /// Begins, or ends it and has it written down.
     pub fn dictate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.read_only(cx) || !self.store.read(cx).foreground {
+        if !self.can_compose(cx) || !self.store.read(cx).foreground {
             return;
         }
         if self.dictation.is_some() {

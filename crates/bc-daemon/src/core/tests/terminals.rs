@@ -280,7 +280,7 @@ fn session_metadata_is_not_a_message_and_background_work_keeps_the_terminal() {
     let records = |events| news(News::Records(events));
     let allowed = |c: &mut Core| {
         let (tx, mut answer) = tokio::sync::oneshot::channel();
-        c.apply(news(News::CanReturn(tx)));
+        c.apply(news(News::CanReturn(None, tx)));
         answer.try_recv().unwrap()
     };
     c.apply(news(News::Ready));

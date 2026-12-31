@@ -93,6 +93,7 @@ pub enum Input {
     SoundLevel(Token, u8),
     /// The answer to `Out::Read`.
     Read(ItemId, Option<Tail>),
+    Recovered(ThreadId, Vec<(ItemId, Look)>),
     /// Of the session that somebody continues.
     Past(past::Which, past::News),
     /// Answer from an auto-naming or highlight helper run.
@@ -208,6 +209,7 @@ pub enum Out {
     LetGo(ItemId),
     /// The end of this file, for the output of an item.
     Read(ItemId, String),
+    RecoverPictures(Box<albums::Recovery>),
     /// With what runs in it.
     EndShell(ThreadId),
     CloseAgent(RequestId, bool),
@@ -290,6 +292,8 @@ pub struct Core {
     touched_subagents: BTreeMap<(ThreadId, ItemId), bool>,
     /// Items whose pictures became different ones in this batch.
     touched_albums: BTreeSet<(ThreadId, ItemId)>,
+    /// A missing picture should cost at most one journal read per thread in this process.
+    checked_pictures: HashSet<ThreadId>,
     /// Threads whose shell runs something. Up to date whenever `interrupted` is asked or a thread closes.
     pub shells: HashSet<ThreadId>,
     pub open_shells: usize,
@@ -397,6 +401,7 @@ impl Core {
             limited: HashMap::new(),
             touched_subagents: BTreeMap::new(),
             touched_albums: BTreeSet::new(),
+            checked_pictures: HashSet::new(),
             shells: HashSet::new(),
             open_shells: 0,
             programs: HashSet::new(),
@@ -650,6 +655,7 @@ impl Core {
             Input::Printed(client, news) => self.printed(client, news),
             Input::SoundLevel(token, level) => self.sound_level(token, level),
             Input::Read(item, tail) => self.has_read(item, tail)?,
+            Input::Recovered(thread, pictures) => self.recovered(thread, pictures)?,
             #[cfg(unix)]
             Input::Prepared(token, prepared) if self.accept(token) => {
                 self.adopt(token, prepared)?

@@ -38,6 +38,45 @@ pub struct Journal {
 }
 
 impl Claude {
+    /// Replay only this session's records, up to the size at open, even if Claude is still writing.
+    pub fn saved_records(
+        home: &Path,
+        cwd: &Path,
+        id: &str,
+        mut receive: impl FnMut(Event),
+    ) -> io::Result<()> {
+        if !list::is_id(id) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let file = system::regular(&session_file(home, cwd, id))?;
+        let size = file.metadata()?.len();
+        let mut file = BufReader::new(file.take(size));
+        let mut reader = Transcript::new(Paths {
+            cwd: cwd.to_owned(),
+            person: None,
+        });
+        let mut cx = Cx::default();
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            let n = (&mut file).take(MAX_LINE).read_until(b'\n', &mut line)?;
+            if n as u64 == MAX_LINE {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            if !line.ends_with(b"\n") {
+                return Ok(());
+            }
+            if let Some(row) = bc_engine::frame(&line)
+                && row["sessionId"] == id
+                && row["isSidechain"] != true
+                && row["cwd"].as_str().map(Path::new) == Some(cwd)
+            {
+                reader.interactive(row, &mut cx);
+                cx.events.drain(..).for_each(&mut receive);
+            }
+        }
+    }
+
     /// Only chosen profiles that share this project store can own this session.
     pub fn shared(home: &Path, homes: &[PathBuf]) -> Vec<PathBuf> {
         let mut shared = vec![home.to_owned()];
@@ -65,6 +104,13 @@ impl Claude {
     }
 }
 
+fn session_file(home: &Path, cwd: &Path, id: &str) -> PathBuf {
+    let project: String = cwd.to_string_lossy().chars().map(list::letter).collect();
+    home.join("projects")
+        .join(project)
+        .join(format!("{id}.jsonl"))
+}
+
 impl Journal {
     pub(crate) fn prepare(spec: &Spec, homes: &[PathBuf]) -> Result<(Self, OsString), String> {
         let id = spec
@@ -74,17 +120,7 @@ impl Journal {
         if !list::is_id(&id) || spec.copy_of.is_some() {
             return Err("Finish continuing this session in Native before opening Terminal.".into());
         }
-        let project: String = spec
-            .cwd
-            .to_string_lossy()
-            .chars()
-            .map(list::letter)
-            .collect();
-        let mut path = spec
-            .home
-            .join("projects")
-            .join(project)
-            .join(format!("{id}.jsonl"));
+        let mut path = session_file(&spec.home, &spec.cwd, &id);
         let mut target = OsString::from(&id);
         let mut at = 0;
         if spec.resume.is_some() {

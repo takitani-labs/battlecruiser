@@ -369,7 +369,7 @@ fn hybrid_keeps_one_terminal_and_sends_only_on_enter(cx: &mut TestAppContext) {
     let terminal = ui.update(|pane, _, _| pane.terminal.clone().unwrap());
     assert!(ui.cx.debug_bounds("transcript").is_some());
     assert!(ui.cx.debug_bounds("screen").is_none());
-    assert!(ui.cx.debug_bounds("hybrid field").is_some());
+    assert!(ui.cx.debug_bounds("field").is_some());
     assert!(ui.update(|p, w, cx| p.field.focus_handle(cx).is_focused(w)));
     let mut attached = 0;
     let mut submit = |ui: &mut Ui<'_>| loop {
@@ -415,7 +415,7 @@ fn hybrid_keeps_one_terminal_and_sends_only_on_enter(cx: &mut TestAppContext) {
     ui.click("Hybrid");
     assert_eq!(ui.update(|p, _, _| p.terminal.clone()), Some(terminal));
     assert_eq!(ui.text(), "a\nb");
-    ui.click("hybrid send");
+    ui.click("send");
     let id = submit(&mut ui);
     ui.reply(id, Ok(Reply::Done));
     assert_eq!(ui.text(), "");
@@ -424,4 +424,127 @@ fn hybrid_keeps_one_terminal_and_sends_only_on_enter(cx: &mut TestAppContext) {
     ui.live(Live::default());
     assert_eq!(ui.text(), "x");
     assert!(ui.cx.debug_bounds("composer").is_some());
+}
+
+fn hybrid_call(ui: &Ui<'_>) -> (u64, Call) {
+    loop {
+        let pair = ui.next();
+        match &pair.1 {
+            Call::AgentTerminal {
+                call:
+                    Pty::Show(_)
+                    | Pty::Colors(_)
+                    | Pty::Resize(_)
+                    | Pty::Input(bc_proto::terminal::Input::Focus(_)),
+                ..
+            }
+            | Call::SaveDraft { .. } => {}
+            _ => return pair,
+        }
+    }
+}
+
+#[gpui::test]
+fn hybrid_settings_reopen_only_the_idle_instance_and_keep_the_draft(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    let mut live = terminal_live();
+    live.sessions.push(AccountId(1));
+    let instance = live.interactive.unwrap().instance;
+    ui.live(live.clone());
+    ui.click("Hybrid");
+    for name in [
+        "model",
+        "effort",
+        "microphone",
+        "translate",
+        "menus and permissions",
+    ] {
+        assert!(ui.cx.debug_bounds(name).is_some(), "{name}");
+    }
+    ui.keys("a b");
+    ui.click("account");
+    assert!(ui.update(|p, _, _| p.menu.as_ref().unwrap().disabled));
+    assert!(ui.update(|p, _, _| p.menu.as_ref().unwrap().note.contains("Native")));
+    ui.keys("escape");
+    live.activity = Activity::Working;
+    ui.live(live.clone());
+    ui.click("model");
+    assert!(ui.update(|p, _, _| p.menu.as_ref().unwrap().disabled));
+    ui.keys("escape");
+    live.activity = Activity::Resting;
+    ui.live(live);
+    let mut next = config(1);
+    next.model = Some("haiku".into());
+    ui.update(|p, w, cx| p.configure(next.clone(), false, w, cx));
+    next.effort = None;
+    let (id, call) = hybrid_call(&ui);
+    assert_eq!(
+        call,
+        Call::AgentTerminal {
+            instance,
+            call: Pty::Restart(Box::new(next))
+        }
+    );
+    ui.keys("enter");
+    assert!(!ui.update(|p, _, _| p.current().unwrap().submitting));
+    ui.reply(id, Ok(Reply::Done));
+    ui.live(terminal_live());
+    assert_eq!(ui.text(), "ab");
+    assert!(ui.update(|p, _, cx| p.hybrid(cx)));
+}
+
+#[gpui::test]
+fn hybrid_suggestions_dictation_and_translation_send_to_the_attached_terminal(
+    cx: &mut TestAppContext,
+) {
+    let mut ui = Ui::open(cx, Default::default());
+    let live = terminal_live();
+    let instance = live.interactive.unwrap().instance;
+    ui.live(live);
+    ui.click("Hybrid");
+    let mut row = thread(ONE);
+    row.suggestion = Some(bc_proto::Suggestion {
+        turn: TurnId(7),
+        text: "Run the tests".into(),
+    });
+    ui.push(ServerMsg::Thread(row));
+    assert!(ui.cx.debug_bounds("next prompt").is_some());
+    ui.keys("tab");
+    assert_eq!(ui.text(), "Run the tests");
+    ui.keys("ctrl-a backspace ctrl-shift-h");
+    let (listen, call) = hybrid_call(&ui);
+    assert_eq!(call, Call::Listen);
+    ui.reply(listen, Ok(Reply::Done));
+    let (hear, call) = hybrid_call(&ui);
+    assert_eq!(call, Call::Hear);
+    ui.click("dictation-done");
+    let (stop, call) = hybrid_call(&ui);
+    assert_eq!(call, Call::StopListening { keep: true });
+    ui.reply(stop, Ok(Reply::Done));
+    ui.reply(
+        hear,
+        Ok(Reply::Heard {
+            text: "Test.".into(),
+            translated: None,
+        }),
+    );
+    assert_eq!(ui.text(), "Test. ");
+    ui.push(ServerMsg::TranslationFlags(bc_proto::TranslationFlags {
+        on_send: true,
+        on_dictation: false,
+    }));
+    ui.keys("enter");
+    let (id, call) = hybrid_call(&ui);
+    assert!(matches!(call, Call::Translate { .. }));
+    ui.reply(id, Ok(Reply::Translated("Run it.".into())));
+    let (id, call) = hybrid_call(&ui);
+    assert_eq!(
+        call,
+        Call::AgentTerminal {
+            instance,
+            call: Pty::Submit("Run it.".into())
+        }
+    );
+    ui.reply(id, Ok(Reply::Done));
+    assert_eq!(ui.text(), "");
 }

@@ -52,7 +52,7 @@ impl Pane {
 
     /// Translates the current draft in place, or cancels if one is already running here.
     pub fn translate_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.read_only(cx) {
+        if !self.can_compose(cx) {
             return;
         }
         if self.translates_here() {
@@ -180,12 +180,24 @@ impl Pane {
         draft.error = None;
         let then_send = then_send.map(|config| (config, draft.revision));
         let original = text.clone();
+        let terminal = self.owner(cx).map(|o| o.instance);
         let answer = self.call(Call::Translate { text }, cx);
         let _task = cx.spawn_in(window, async move |this, cx| {
             let reply = answer.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.translation = None;
-                this.translated(place, &original, reply, then_send, window, cx);
+                if terminal.is_some()
+                    && (this.place() != Some(place)
+                        || !this.hybrid(cx)
+                        || terminal != this.owner(cx).map(|o| o.instance))
+                {
+                    this.local.entry(place).or_default().draft.error = Some(
+                        "The terminal changed during translation. Check the draft before sending."
+                            .into(),
+                    );
+                } else if terminal.is_some() || !this.read_only_at(place, cx) {
+                    this.translated(place, &original, reply, then_send, window, cx);
+                }
                 cx.notify();
             });
         });
@@ -202,9 +214,6 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.read_only_at(place, cx) {
-            return;
-        }
         let why = match reply {
             Ok(Reply::Translated(text)) => {
                 let same = |local: &super::Local| {
@@ -225,7 +234,11 @@ impl Pane {
                         );
                     }
                     if let Some((config, _)) = then_send {
-                        self.send_after_translate(place, config, cx);
+                        if self.place() == Some(place) && self.hybrid(cx) {
+                            self.submit_hybrid(window, cx);
+                        } else {
+                            self.send_after_translate(place, config, cx);
+                        }
                     }
                     return;
                 }
