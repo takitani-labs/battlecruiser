@@ -47,10 +47,7 @@ impl Shell {
         {
             return;
         }
-        let next = self
-            .threads
-            .read(cx)
-            .after_new(project, self.before_new, cx);
+        let next = self.threads.read(cx).back_to(project, self.before_new, cx);
         self.show(next.map(Showing::Thread), true, window, cx);
     }
 
@@ -64,7 +61,7 @@ impl Shell {
         let call = Call::CloseThread { thread, stop };
         let answer = self.store.update(cx, |store, _| store.call(call));
         // By the time it is closed, it has left its place in the list.
-        let next = self.threads.read(cx).beside(thread, cx);
+        let next = self.threads.read(cx).beside(Row::Thread(thread), cx);
         let asked = cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await;
             let _ = this.update_in(cx, |this, window, cx| match answer {
@@ -138,17 +135,32 @@ impl Shell {
             }
             return;
         }
-        let call = Call::SnoozeThread { thread: target };
-        let answer = self.store.update(cx, |store, _| store.call(call));
-        let next = self.threads.read(cx).beside(target, cx);
-        let asked = cx.spawn_in(window, async move |this, cx| {
-            if answer.await.is_ok() {
-                let _ = this.update_in(cx, |this, window, cx| {
-                    this.leave_tucked(target, next, window, cx)
-                });
+        let next = self.threads.read(cx).beside(Row::Thread(target), cx);
+        let calls = vec![Call::SnoozeThread { thread: target }];
+        self.ask_for(calls, window, cx, move |this, window, cx| {
+            this.leave_tucked(target, next, window, cx)
+        });
+    }
+
+    pub(super) fn snooze_project(
+        &mut self,
+        project: ProjectId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let list = self.threads.read(cx);
+        let next = list.beside(Row::Project(project), cx);
+        let threads = list.in_project(project, false, cx);
+        // Snoozed has the latest at the top, so the first one goes last.
+        let calls = threads
+            .iter()
+            .rev()
+            .map(|&thread| Call::SnoozeThread { thread });
+        self.ask_for(calls.collect(), window, cx, move |this, window, cx| {
+            for thread in threads {
+                this.leave_tucked(thread, next, window, cx);
             }
         });
-        asked.detach();
     }
 
     pub(super) fn unsnooze(
@@ -157,27 +169,53 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let call = Call::UnsnoozeThread { thread };
-        let answer = self.store.update(cx, |store, _| store.call(call));
-        let asked = cx.spawn_in(window, async move |this, cx| {
-            if answer.await.is_ok() {
-                let _ = this.update_in(cx, |this, window, cx| {
-                    this.open_row(Some(thread), window, cx)
-                });
-            }
+        let calls = vec![Call::UnsnoozeThread { thread }];
+        self.ask_for(calls, window, cx, move |this, window, cx| {
+            this.open_row(Some(thread), window, cx)
         });
-        asked.detach();
+    }
+
+    pub(super) fn unsnooze_project(
+        &mut self,
+        project: ProjectId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let threads = self.threads.read(cx).in_project(project, true, cx);
+        let calls = threads
+            .into_iter()
+            .map(|thread| Call::UnsnoozeThread { thread });
+        self.ask_for(calls.collect(), window, cx, move |this, window, cx| {
+            let back = this.threads.read(cx).back_to(project, None, cx);
+            this.open_row(back, window, cx);
+        });
     }
 
     pub(super) fn reopen(&mut self, thread: ThreadId, window: &mut Window, cx: &mut Context<Self>) {
-        let call = Call::ReopenThread { thread };
-        let answer = self.store.update(cx, |store, _| store.call(call));
+        let calls = vec![Call::ReopenThread { thread }];
+        self.ask_for(calls, window, cx, move |this, window, cx| {
+            this.open_row(Some(thread), window, cx)
+        });
+    }
+
+    /// `then` comes once the daemon has done all of them.
+    fn ask_for(
+        &mut self,
+        calls: Vec<Call>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let answers: Vec<_> = self.store.update(cx, |store, _| {
+            calls.into_iter().map(|call| store.call(call)).collect()
+        });
         let asked = cx.spawn_in(window, async move |this, cx| {
-            if answer.await.is_ok() {
-                let _ = this.update_in(cx, |this, window, cx| {
-                    this.open_row(Some(thread), window, cx)
-                });
+            for answer in answers {
+                if answer.await.is_err() {
+                    return;
+                }
             }
+            let _ = this.update_in(cx, then);
         });
         asked.detach();
     }

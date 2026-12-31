@@ -1,3 +1,4 @@
+use super::layout::{BOTH, GROUP, TABS, menu, p, rows, t, tabs};
 use super::shortcuts::{ONE, TWO};
 use super::*;
 use bc_proto::{CallError, ErrorCode, Transcript};
@@ -18,6 +19,16 @@ fn snoozed(i: i64) -> Thread {
         snoozed: Some(-i),
         ..thread(i)
     }
+}
+
+fn snooze(i: i64) -> Call {
+    let thread = ThreadId(i);
+    Call::SnoozeThread { thread }
+}
+
+fn unsnooze(i: i64) -> Call {
+    let thread = ThreadId(i);
+    Call::UnsnoozeThread { thread }
 }
 
 /// The first ones are open.
@@ -75,6 +86,27 @@ impl Fixture {
         let id = self.asked_to(Call::UnsnoozeThread { thread: thread_id });
         self.push(ServerMsg::Thread(thread(thread_id.0)), cx);
         self.reply(id, Reply::Done, cx);
+    }
+
+    /// The daemon snoozes and unsnoozes what it was asked to, one after the other, and the window hears it all at once.
+    fn does_all(&self, cx: &mut VisualTestContext) -> Vec<Call> {
+        let (mut calls, mut news) = (vec![], vec![]);
+        for (id, call) in self.asks() {
+            let (thread, snoozed) = match call {
+                Call::SnoozeThread { thread } => (thread, Some(id as i64)),
+                Call::UnsnoozeThread { thread } => (thread, None),
+                _ => panic!("{call:?}"),
+            };
+            let row = (self.store).read_with(cx, |s, _| s.thread(thread).cloned().unwrap());
+            let result = Ok(Reply::Done);
+            news.push(ServerMsg::Thread(Thread { snoozed, ..row }));
+            news.push(ServerMsg::Reply { id, result });
+            calls.push(call);
+        }
+        let news = news.into_iter().map(|msg| Event::Message(msg.into()));
+        self.store.update(cx, |s, cx| s.receive(news.collect(), cx));
+        cx.run_until_parked();
+        calls
     }
 
     fn refuses(&self, thread: ThreadId, code: ErrorCode, cx: &mut VisualTestContext) {
@@ -734,4 +766,118 @@ fn thousands_of_snoozed_and_closed_threads_work_in_flat_and_grouped_layouts(
     assert!(app.shown(cx).is_empty());
     app.presses("closed threads", cx);
     assert_eq!(app.shown(cx), [ThreadId(5000)]);
+}
+
+#[gpui::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
+fn a_project_is_snoozed_and_comes_back_with_all_its_threads(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(6));
+    key(cx, GROUP);
+    let all = [p(1), t(2), t(4), t(6), p(2), t(1), t(3), t(5)];
+    assert_eq!(rows(&app, cx), all);
+    key(cx, "ctrl-5");
+    assert!(app.shows(THREE, cx));
+
+    // The open thread is one of them, so the nearest one outside takes its place.
+    menu(cx, "project 2", "down down enter");
+    assert!(app.shows(THREE, cx));
+    assert_eq!(app.does_all(cx), [5, 3, 1].map(snooze));
+    assert!(app.shows(ThreadId(6), cx));
+    focused(cx, context::COMPOSER);
+    assert_eq!(rows(&app, cx), all[..4]);
+
+    // With no thread left to show, the project gets a new one.
+    menu(cx, "project 1", "down down enter");
+    assert_eq!(app.does_all(cx), [6, 4, 2].map(snooze));
+    assert_eq!(app.showing(cx), Some(Showing::New(ProjectId(1))));
+    assert!(rows(&app, cx).is_empty());
+
+    // In Snoozed they stay together and in their order.
+    app.presses("snoozed threads", cx);
+    assert_eq!(rows(&app, cx), [2, 4, 6, 1, 3, 5].map(t));
+
+    // Any of them brings its project back, and the window shows the one that was open there last.
+    menu(cx, "row 5", "down down down enter");
+    assert_eq!(app.does_all(cx), [1, 3, 5].map(unsnooze));
+    assert!(app.shows(THREE, cx));
+    assert_eq!(rows(&app, cx), [p(2), t(1), t(3), t(5), t(2), t(4), t(6)]);
+
+    // A question brings one back alone, and then the menu of its project has the others.
+    let mut asks = thread(4);
+    asks.state = State::Question;
+    app.push(ServerMsg::Thread(asks), cx);
+    assert!(app.shows(THREE, cx));
+    menu(cx, "project 1", "down down down enter");
+    assert_eq!(app.does_all(cx), [2, 6].map(unsnooze));
+    assert!(app.shows(ThreadId(6), cx));
+    assert_eq!(
+        rows(&app, cx),
+        [p(1), t(4), t(2), t(6), p(2), t(1), t(3), t(5)]
+    );
+
+    // What is not open stays out of it, and one that is snoozed alone has no entry for its project.
+    menu(cx, "row 1", "down down enter");
+    assert_eq!(app.does_all(cx), [snooze(1)]);
+    menu(cx, "project 2", "down down enter");
+    assert_eq!(app.asks().len(), 2);
+    app.presses("snoozed threads", cx);
+    menu(cx, "row 1", "down down down enter");
+    app.asked_to(Call::CloseThread {
+        thread: ONE,
+        stop: false,
+    });
+}
+
+#[gpui::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
+fn a_snoozed_project_makes_way_for_the_next_one_in_every_layout(cx: &mut TestAppContext) {
+    for (layout, next) in [(GROUP, 7), (TABS, 8), (BOTH, 7)] {
+        let mut data = snapshot(9);
+        for thread in &mut data.threads {
+            thread.project = ProjectId(1 + (thread.id.0 - 1) / 3);
+        }
+        let (app, cx) = setup(cx, data);
+        key(cx, layout);
+        for id in [8, 2] {
+            cx.dispatch_action(keys::OpenThread(ThreadId(id)));
+            cx.run_until_parked();
+        }
+        menu(cx, "project 1", "down down enter");
+        assert_eq!(app.does_all(cx), [3, 2, 1].map(snooze));
+        assert!(app.shows(ThreadId(next), cx));
+        assert!(!rows(&app, cx).contains(&p(1)));
+        let open = if layout == GROUP {
+            vec![]
+        } else {
+            vec![7, 8, 9]
+        };
+        assert_eq!(tabs(&app, cx), open);
+
+        // Another one stays where it is while a project is snoozed beside it.
+        menu(cx, "project 2", "down down enter");
+        assert_eq!(app.does_all(cx), [6, 5, 4].map(snooze));
+        assert!(app.shows(ThreadId(next), cx));
+    }
+}
+
+#[gpui::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "the system draws the menu")]
+fn thousands_of_threads_of_one_project_are_snoozed_together(cx: &mut TestAppContext) {
+    let mut data = snapshot(5000);
+    for thread in &mut data.threads {
+        thread.project = ProjectId(if thread.id.0 > 5 { 2 } else { 1 });
+    }
+    let (app, cx) = setup(cx, data);
+    key(cx, GROUP);
+    let all = rows(&app, cx);
+    assert_eq!(all.len(), 5002);
+    menu(cx, "project 2", "down down enter");
+    let calls = app.does_all(cx);
+    assert!(calls.into_iter().eq((6..=5000).rev().map(snooze)));
+    assert_eq!(rows(&app, cx), all[..6]);
+    app.presses("snoozed threads", cx);
+    assert!(rows(&app, cx)[6..].iter().copied().eq((6..=5000).map(t)));
+    menu(cx, "row 6", "down down down enter");
+    assert_eq!(app.does_all(cx).len(), 4995);
+    assert!(rows(&app, cx) == all);
 }

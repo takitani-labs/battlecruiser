@@ -143,7 +143,7 @@ Threads opened by agents share the original folder and worktree, appear in the s
 
 After you first choose accounts, the window shows a picture of each layout option. Both start off. To change them later, press `Ctrl+,` to open Settings and choose Layout. Click anywhere in a row, including its picture, or move with Up and Down and press Enter or Space.
 
-**Group by project** puts each project's open threads under its name. Projects stay in name order. Within a project, threads that need you come first. Click a heading or press Enter on it to fold or unfold its stack. Right-click to start a thread there or fold or unfold all stacks.
+**Group by project** puts each project's open threads under its name. Projects stay in name order. Within a project, threads that need you come first. Click a heading or press Enter on it to fold or unfold its stack. Right-click to start a thread there, snooze the project, or fold or unfold all stacks. The threads of a snoozed project wait under Snoozed, below the list, and their agents go on. To bring it back, right-click one of them there and choose **Unsnooze project**. A thread that gets a message or asks you something comes back by itself.
 
 **Tabs** shows the current project's threads above the conversation in the order you started them. Scroll with the wheel and use + to start another thread there. With grouping off, the sidebar lists projects. Picking one returns to its last thread, or the first open one if that thread closed.
 

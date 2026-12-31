@@ -179,13 +179,13 @@ fn the_menu_of_a_project_brings_the_automatic_order_back(cx: &mut TestAppContext
     drag(cx, "project 2", "project 1", false);
     assert_eq!(rows(&app, cx), [p(2), t(3), t(1), p(1), t(2), t(4)]);
     // Its threads sort themselves, so there is only the entry for the projects.
-    menu(cx, "project 1", "down down down enter");
+    menu(cx, "project 1", "down down down down enter");
     assert_eq!(rows(&app, cx), [p(1), t(2), t(4), p(2), t(3), t(1)]);
     assert_eq!(tabs(&app, cx), [3, 1]);
-    menu(cx, "project 2", "down down down enter");
+    menu(cx, "project 2", "down down down down enter");
     assert_eq!(rows(&app, cx), [p(1), t(2), t(4), p(2), t(1), t(3)]);
     assert_eq!(tabs(&app, cx), [1, 3]);
-    menu(cx, "project 2", "down down down enter");
+    menu(cx, "project 2", "down down down down enter");
     bounds(cx, "layout");
 }
 

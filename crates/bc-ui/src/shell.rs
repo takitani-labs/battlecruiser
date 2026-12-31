@@ -717,6 +717,12 @@ impl Shell {
         .on_action(cx.listener(|s, one: &keys::RenameThread, w, cx| s.rename(one.0, w, cx)))
         .on_action(cx.listener(|s, one: &keys::SnoozeThread, w, cx| s.snooze(one.0, w, cx)))
         .on_action(cx.listener(|s, one: &keys::UnsnoozeThread, w, cx| s.unsnooze(one.0, w, cx)))
+        .on_action(
+            cx.listener(|s, all: &keys::SnoozeProject, w, cx| s.snooze_project(all.0, w, cx)),
+        )
+        .on_action(
+            cx.listener(|s, all: &keys::UnsnoozeProject, w, cx| s.unsnooze_project(all.0, w, cx)),
+        )
         .on_action(cx.listener(|s, one: &keys::CloseThread, w, cx| s.close(one.0, w, cx)))
         .on_action(cx.listener(|s, one: &keys::ReopenThread, w, cx| s.reopen(one.0, w, cx)))
         .on_action(cx.listener(|s, one: &keys::RemoveWorktree, w, cx| {

@@ -135,6 +135,16 @@ pub struct SnoozeThread(pub Option<ThreadId>);
 #[action(namespace = bc, no_json)]
 pub struct UnsnoozeThread(pub ThreadId);
 
+/// All that are open in this project.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct SnoozeProject(pub ProjectId);
+
+/// All that are snoozed in it, whenever that was.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct UnsnoozeProject(pub ProjectId);
+
 /// The thread to close. `None` is the open one.
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = bc, no_json)]

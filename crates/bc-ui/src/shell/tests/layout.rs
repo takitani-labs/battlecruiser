@@ -240,13 +240,13 @@ fn holding_enter_folds_a_project_once(cx: &mut TestAppContext) {
 fn project_menus_start_in_that_project_fold_every_stack_and_open_layout(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(4));
     key(cx, GROUP);
-    menu(cx, "project 1", "down down enter");
+    menu(cx, "project 1", "down down down enter");
     assert_eq!(rows(&app, cx), [p(1), p(2)]);
-    menu(cx, "project 2", "down down enter");
+    menu(cx, "project 2", "down down down enter");
     assert_eq!(rows(&app, cx).len(), 6);
     menu(cx, "project 1", "down enter");
     assert_eq!(app.showing(cx), Some(Showing::New(ProjectId(1))));
-    menu(cx, "project 2", "down down down enter");
+    menu(cx, "project 2", "down down down down enter");
     bounds(cx, "layout");
     key(cx, "enter down space escape");
     assert_eq!(rows(&app, cx), [p(1), p(2)]);
@@ -254,7 +254,7 @@ fn project_menus_start_in_that_project_fold_every_stack_and_open_layout(cx: &mut
     assert_eq!(app.showing(cx), Some(Showing::New(ProjectId(2))));
     refresh(cx);
     bounds(cx, "selected project 2");
-    menu(cx, "project 1", "down down enter");
+    menu(cx, "project 1", "down down down enter");
     bounds(cx, "layout");
 }
 

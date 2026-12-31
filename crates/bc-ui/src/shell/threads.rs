@@ -4,7 +4,8 @@ mod projects;
 use super::view::{Layout, TabSwitch};
 use crate::format::{age, clock, now};
 use crate::keys::{
-    CloseThread, RemoveWorktree, RenameThread, ReopenThread, SnoozeThread, UnsnoozeThread,
+    CloseThread, RemoveWorktree, RenameThread, ReopenThread, SnoozeThread, UnsnoozeProject,
+    UnsnoozeThread,
 };
 use crate::marks::{Mark, mark};
 use crate::names::logo;
@@ -391,6 +392,18 @@ impl Threads {
         &self.order[..self.open]
     }
 
+    /// What is open in a project, or what is snoozed there.
+    pub fn in_project(&self, project: ProjectId, snoozed: bool, cx: &App) -> Vec<ThreadId> {
+        let all = if snoozed {
+            &self.order[self.open..self.active_count()]
+        } else {
+            self.open()
+        };
+        let store = self.store.read(cx);
+        let there = |id: &ThreadId| store.thread(*id).is_some_and(|t| t.project == project);
+        all.iter().copied().filter(there).collect()
+    }
+
     pub fn set_filter_closed(&mut self, query: &str, show: bool, cx: &mut Context<Self>) {
         if self.filter_closed == show {
             return;
@@ -450,11 +463,23 @@ impl Threads {
                 .is_some_and(|stack| stack.ticking(now()))
     }
 
-    pub fn beside(&self, id: ThreadId, cx: &App) -> Option<ThreadId> {
+    /// Where to go when this leaves the list: one thread, or a project with all that is open in it.
+    pub fn beside(&self, row: Row, cx: &App) -> Option<ThreadId> {
         let store = self.store.read(cx);
-        let project = store.thread(id)?.project;
-        let other = |&one: &ThreadId| one != id && store.thread(one).is_some_and(Thread::is_open);
-        if (!self.filtering || self.layout.tabs)
+        let project = match row {
+            Row::Thread(id) => store.thread(id)?.project,
+            Row::Project(id) => id,
+        };
+        let leaves = |t: &Thread| match row {
+            Row::Thread(id) => t.id == id,
+            Row::Project(id) => t.project == id,
+        };
+        let other = |&one: &ThreadId| {
+            let one = store.thread(one);
+            one.is_some_and(|t| t.is_open() && !leaves(t))
+        };
+        if let Row::Thread(id) = row
+            && (!self.filtering || self.layout.tabs)
             && let Some(stack) = self.stacks.get(&project)
         {
             let ids = if self.layout.tabs && self.project == Some(project) {
@@ -470,7 +495,7 @@ impl Threads {
             }
         }
         let at = self
-            .index(Some(Row::Thread(id)))
+            .index(Some(row))
             .or_else(|| self.index(Some(Row::Project(project))))
             .unwrap_or(0);
         let (before, after) = self.rows.split_at(at);
@@ -491,7 +516,8 @@ impl Threads {
         .or_else(|| self.open().iter().copied().find(other))
     }
 
-    pub fn after_new(
+    /// The thread to go back to in a project: `previous`, or else the one that was open there last.
+    pub fn back_to(
         &self,
         project: ProjectId,
         previous: Option<ThreadId>,
@@ -522,7 +548,13 @@ impl Threads {
             menu.menu("Reopen thread", Box::new(ReopenThread(id)))
         } else {
             let menu = if thread.snoozed.is_some() {
-                menu.menu("Unsnooze thread", Box::new(UnsnoozeThread(id)))
+                let menu = menu.menu("Unsnooze thread", Box::new(UnsnoozeThread(id)));
+                let project = thread.project;
+                if self.in_project(project, true, cx).len() > 1 {
+                    menu.menu("Unsnooze project", Box::new(UnsnoozeProject(project)))
+                } else {
+                    menu
+                }
             } else {
                 // Then the menu names the key.
                 menu.menu("Snooze thread", Box::new(SnoozeThread(other)))

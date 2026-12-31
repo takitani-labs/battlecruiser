@@ -292,8 +292,12 @@ impl Threads {
         card.on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, event: &MouseDownEvent, w, cx| {
-                let mut menu =
-                    NativeMenu::new().menu("New thread", Box::new(keys::NewInProject(id)));
+                let mut menu = NativeMenu::new()
+                    .menu("New thread", Box::new(keys::NewInProject(id)))
+                    .menu("Snooze project", Box::new(keys::SnoozeProject(id)));
+                if !this.in_project(id, true, cx).is_empty() {
+                    menu = menu.menu("Unsnooze project", Box::new(keys::UnsnoozeProject(id)));
+                }
                 if this.layout.grouped {
                     let fold = !this.layout.folded.contains(&id);
                     let name = if fold { "Fold all" } else { "Unfold all" };
