@@ -18,7 +18,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /**
- * Exact 1:1 encoder/decoder for `bc-proto` v38 JSON (Rust serde default externally-tagged enums).
+ * Exact 1:1 encoder/decoder for `bc-proto` v38+ JSON (Rust serde default externally-tagged enums).
  */
 object WireCodec {
     val json = Json {

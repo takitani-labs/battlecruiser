@@ -4,11 +4,13 @@ import com.takitanilabs.battlecruiser.model.MarkdownParser
 import com.takitanilabs.battlecruiser.model.MdBlock
 import com.takitanilabs.battlecruiser.model.TableAlign
 import com.takitanilabs.battlecruiser.net.DaemonLink
+import com.takitanilabs.battlecruiser.net.HostConfig
 import com.takitanilabs.battlecruiser.net.LinkState
 import com.takitanilabs.battlecruiser.net.PairOutcome
 import com.takitanilabs.battlecruiser.net.PairingClient
 import com.takitanilabs.battlecruiser.proto.CallResult
 import com.takitanilabs.battlecruiser.proto.DaemonCall
+import com.takitanilabs.battlecruiser.proto.Protocol
 import com.takitanilabs.battlecruiser.proto.Reply
 import com.takitanilabs.battlecruiser.proto.ServerMsg
 import kotlinx.coroutines.CoroutineScope
@@ -135,7 +137,7 @@ class MarkdownAndPairingTest {
                         override fun onMessage(webSocket: WebSocket, text: String) {
                             if (text.contains(""""hello"""")) {
                                 seenHello = text
-                                webSocket.send("""{"welcome":{"proto":38,"build":"test-build"}}""")
+                                webSocket.send("""{"welcome":{"proto":${Protocol.PROTO},"build":"test-build"}}""")
                             } else if (text.contains(""""watch"""")) {
                                 webSocket.send(
                                     """{"reply":{"id":1,"result":{"Ok":{"shell":{"off":[],"accounts":[],"projects":[],"threads":[]}}}}}""",
@@ -178,6 +180,165 @@ class MarkdownAndPairingTest {
                 http.dispatcher.executorService.shutdown()
             }
         } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun negotiatesDaemonProtocolAndRefusesUnsupportedVersions() = runBlocking {
+        val server = MockWebServer()
+        server.start(InetAddress.getByName("127.0.0.1"), 0)
+        val http = OkHttpClient()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val port = server.port
+            val host = HostConfig(
+                id = "h1",
+                label = "local",
+                baseUrl = "http://127.0.0.1:$port",
+                cookieName = "__Host-battlecruiser-$port",
+                token = "tok",
+                secret = "sec",
+                pairedAt = 0L,
+            )
+
+            // 1) Daemon speaks v41 (newer additive bump): refuses v40, accepts v41 on immediate retry.
+            val seenProtos = mutableListOf<String>()
+            server.enqueue(
+                MockResponse().withWebSocketUpgrade(
+                    object : WebSocketListener() {
+                        override fun onMessage(webSocket: WebSocket, text: String) {
+                            seenProtos.add(text)
+                            webSocket.send("""{"refused":{"proto":41,"build":"newer-build","running":0}}""")
+                            webSocket.close(1000, null)
+                        }
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            webSocket.close(1000, null)
+                        }
+                    },
+                ),
+            )
+            server.enqueue(
+                MockResponse().withWebSocketUpgrade(
+                    object : WebSocketListener() {
+                        override fun onMessage(webSocket: WebSocket, text: String) {
+                            seenProtos.add(text)
+                            webSocket.send("""{"welcome":{"proto":41,"build":"newer-build"}}""")
+                        }
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            webSocket.close(1000, null)
+                        }
+                    },
+                ),
+            )
+
+            val link = DaemonLink(http, scope, onConnected = {})
+            link.connect(host)
+            val connected41 = withTimeout(5_000L) {
+                link.state.first { it is LinkState.Connected } as LinkState.Connected
+            }
+            assertEquals("newer-build", connected41.daemonBuild)
+            assertEquals(41, connected41.daemonProto)
+            assertEquals(2, seenProtos.size)
+            assertTrue(seenProtos[0].contains(""""proto":${Protocol.PROTO}"""))
+            assertTrue(seenProtos[1].contains(""""proto":41"""))
+            link.disconnect()
+
+            // 2) Daemon speaks v38 (older compatible): refuses v40, accepts v38 on immediate retry.
+            server.enqueue(
+                MockResponse().withWebSocketUpgrade(
+                    object : WebSocketListener() {
+                        override fun onMessage(webSocket: WebSocket, text: String) {
+                            webSocket.send("""{"refused":{"proto":38,"build":"v38-build","running":0}}""")
+                            webSocket.close(1000, null)
+                        }
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            webSocket.close(1000, null)
+                        }
+                    },
+                ),
+            )
+            server.enqueue(
+                MockResponse().withWebSocketUpgrade(
+                    object : WebSocketListener() {
+                        override fun onMessage(webSocket: WebSocket, text: String) {
+                            webSocket.send("""{"welcome":{"proto":38,"build":"v38-build"}}""")
+                        }
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            webSocket.close(1000, null)
+                        }
+                    },
+                ),
+            )
+
+            link.connect(host)
+            val connected38 = withTimeout(5_000L) {
+                link.state.first { it is LinkState.Connected } as LinkState.Connected
+            }
+            assertEquals(38, connected38.daemonProto)
+            link.disconnect()
+
+            // 3) Daemon below MIN_PROTO (v37): stops with ProtocolMismatch without retrying.
+            server.enqueue(
+                MockResponse().withWebSocketUpgrade(
+                    object : WebSocketListener() {
+                        override fun onMessage(webSocket: WebSocket, text: String) {
+                            webSocket.send("""{"refused":{"proto":37,"build":"too-old","running":0}}""")
+                            webSocket.close(1000, null)
+                        }
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            webSocket.close(1000, null)
+                        }
+                    },
+                ),
+            )
+
+            link.connect(host)
+            val mismatch = withTimeout(5_000L) {
+                link.state.first { it is LinkState.ProtocolMismatch } as LinkState.ProtocolMismatch
+            }
+            assertEquals(37, mismatch.daemonProto)
+            assertEquals("too-old", mismatch.daemonBuild)
+            link.disconnect()
+
+            // 4) Refusing the already-retried version stops instead of looping forever.
+            server.enqueue(
+                MockResponse().withWebSocketUpgrade(
+                    object : WebSocketListener() {
+                        override fun onMessage(webSocket: WebSocket, text: String) {
+                            webSocket.send("""{"refused":{"proto":42,"build":"loop-build","running":0}}""")
+                            webSocket.close(1000, null)
+                        }
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            webSocket.close(1000, null)
+                        }
+                    },
+                ),
+            )
+            server.enqueue(
+                MockResponse().withWebSocketUpgrade(
+                    object : WebSocketListener() {
+                        override fun onMessage(webSocket: WebSocket, text: String) {
+                            webSocket.send("""{"refused":{"proto":42,"build":"loop-build","running":0}}""")
+                            webSocket.close(1000, null)
+                        }
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            webSocket.close(1000, null)
+                        }
+                    },
+                ),
+            )
+
+            link.connect(host)
+            val loopMismatch = withTimeout(5_000L) {
+                link.state.first { it is LinkState.ProtocolMismatch } as LinkState.ProtocolMismatch
+            }
+            assertEquals(42, loopMismatch.daemonProto)
+            link.disconnect()
+        } finally {
+            scope.cancel()
+            http.connectionPool.evictAll()
+            http.dispatcher.executorService.shutdown()
             server.shutdown()
         }
     }

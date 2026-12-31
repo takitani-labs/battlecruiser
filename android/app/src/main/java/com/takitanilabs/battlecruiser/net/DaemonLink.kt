@@ -33,14 +33,14 @@ import kotlin.math.min
 sealed interface LinkState {
     data object Disconnected : LinkState
     data object Connecting : LinkState
-    data class Connected(val daemonBuild: String) : LinkState
+    data class Connected(val daemonBuild: String, val daemonProto: Int = Protocol.PROTO) : LinkState
     data class Reconnecting(val attempt: Int, val reason: String?) : LinkState
     data object AuthLost : LinkState
     data class ProtocolMismatch(val daemonProto: Int, val daemonBuild: String) : LinkState
 }
 
 /**
- * Persistent, auto-reconnecting WebSocket transport speaking `bc-proto` v38 to `battlecruiserd`.
+ * Persistent, auto-reconnecting WebSocket transport speaking `bc-proto` v38+ to `battlecruiserd`.
  * Guarantees in-order push delivery and cancels all pending calls immediately on drop.
  */
 class DaemonLink(
@@ -71,6 +71,8 @@ class DaemonLink(
     @Volatile private var heardAtMs: Long = 0L
     @Volatile private var active: Boolean = false
     private var attemptCount: Int = 0
+    private var negotiatedProto: Int? = null
+    private val triedProtos = mutableSetOf<Int>()
     private var reconnectJob: Job? = null
     private var handshakeTimeoutJob: Job? = null
 
@@ -83,6 +85,8 @@ class DaemonLink(
             host = target
             active = true
             attemptCount = 0
+            negotiatedProto = null
+            triedProtos.clear()
             openLocked()
         }
     }
@@ -92,6 +96,8 @@ class DaemonLink(
         synchronized(lock) {
             active = false
             generation++
+            negotiatedProto = null
+            triedProtos.clear()
             reconnectJob?.cancel()
             reconnectJob = null
             handshakeTimeoutJob?.cancel()
@@ -107,7 +113,11 @@ class DaemonLink(
     fun reconnectNow() {
         synchronized(lock) {
             if (!active || host == null) return
-            if (_state.value is LinkState.AuthLost || _state.value is LinkState.ProtocolMismatch) return
+            if (_state.value is LinkState.AuthLost) return
+            if (_state.value is LinkState.ProtocolMismatch) {
+                negotiatedProto = null
+            }
+            triedProtos.clear()
             attemptCount = 0
             reconnectJob?.cancel()
             reconnectJob = null
@@ -171,6 +181,8 @@ class DaemonLink(
         val target = host ?: return
         generation++
         val myGen = generation
+        val protoToSend = negotiatedProto ?: Protocol.PROTO
+        triedProtos.add(protoToSend)
         reconnectJob?.cancel()
         reconnectJob = null
         handshakeTimeoutJob?.cancel()
@@ -201,7 +213,7 @@ class DaemonLink(
                     }
                 }
                 val hello = WireCodec.encodeHello(
-                    proto = Protocol.PROTO,
+                    proto = protoToSend,
                     build = "android-${BuildConfig.VERSION_NAME}",
                     secret = target.secret,
                 )
@@ -219,20 +231,34 @@ class DaemonLink(
                             handshakeTimeoutJob?.cancel()
                             handshakeTimeoutJob = null
                             attemptCount = 0
-                            _state.value = LinkState.Connected(msg.build)
+                            val activeProto = msg.proto.takeIf { it > 0 } ?: protoToSend
+                            negotiatedProto = activeProto
+                            triedProtos.clear()
+                            _state.value = LinkState.Connected(msg.build, activeProto)
                         }
                         onConnected()
                     }
                     is ServerMsg.Refused -> {
+                        var retry = false
+                        var pendingToFail: List<CompletableDeferred<CallResult<Reply>>> = emptyList()
                         synchronized(lock) {
                             if (myGen != generation) return
                             handshakeTimeoutJob?.cancel()
+                            handshakeTimeoutJob = null
                             reconnectJob?.cancel()
+                            reconnectJob = null
                             socket = null
-                            _state.value = LinkState.ProtocolMismatch(msg.proto, msg.build)
+                            if (active && msg.proto >= Protocol.MIN_PROTO && msg.proto !in triedProtos) {
+                                negotiatedProto = msg.proto
+                                retry = true
+                                openLocked()
+                            } else {
+                                _state.value = LinkState.ProtocolMismatch(msg.proto, msg.build)
+                                pendingToFail = drainPending()
+                            }
                         }
-                        webSocket.close(1000, "protocol mismatch")
-                        drainPending().forEach { it.complete(CallResult.Disconnected) }
+                        webSocket.close(1000, if (retry) "negotiate protocol" else "protocol mismatch")
+                        pendingToFail.forEach { it.complete(CallResult.Disconnected) }
                     }
                     is ServerMsg.ReplyMsg -> {
                         inFlight.remove(msg.id)?.complete(msg.result)
@@ -294,6 +320,7 @@ class DaemonLink(
                 backoffMs = 0L
             } else {
                 attemptCount++
+                triedProtos.clear()
                 val shift = min(attemptCount - 1, 5)
                 backoffMs = min(INITIAL_BACKOFF_MS shl shift, MAX_BACKOFF_MS)
                 _state.value = LinkState.Reconnecting(attemptCount, reason)

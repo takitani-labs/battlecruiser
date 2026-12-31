@@ -28,8 +28,8 @@ import org.junit.Test
 class WireCodecTest {
     @Test
     fun encodesHelloAndCallsMatchingRustSerde() {
-        val hello = WireCodec.encodeHello(Protocol.PROTO, "android-0.2.0", "abc123")
-        assertEquals("""{"hello":{"proto":38,"build":"android-0.2.0","secret":"abc123"}}""", hello)
+        val hello = WireCodec.encodeHello(Protocol.PROTO, "android-0.3.2", "abc123")
+        assertEquals("""{"hello":{"proto":${Protocol.PROTO},"build":"android-0.3.2","secret":"abc123"}}""", hello)
 
         assertEquals("""{"call":{"id":1,"call":"watch"}}""", WireCodec.encodeCall(1, DaemonCall.Watch))
         assertEquals("""{"call":{"id":2,"call":{"open":{"thread":42}}}}""", WireCodec.encodeCall(2, DaemonCall.Open(42)))
@@ -73,11 +73,20 @@ class WireCodecTest {
         assertEquals(setOf("dictation", "quick_replies"), off.features)
 
         val threadMsg = WireCodec.decodeServerMsg(
-            """{"thread":{"id":7,"project":2,"title":"Fix build","config":{"account":1,"model":null,"effort":null},"state":{"limited":{"until":9999}},"since":100,"returned":200,"unseen":true,"worktree":{"branch":"fix/bug","base":"master","folder":"/repo-wt","removed":false},"elsewhere":null,"closed":null,"highlights":[{"at":150,"text":"Ran tests"}],"highlights_more":2,"suggestion":{"turn":5,"text":"Ship it"}}}""",
+            """{"thread":{"id":7,"project":2,"title":"Fix build","config":{"account":1,"model":null,"effort":null},"state":{"limited":{"until":9999}},"since":100,"returned":200,"unseen":true,"worktree":{"branch":"fix/bug","base":"master","folder":"/repo-wt","removed":false},"elsewhere":null,"closed":null,"snoozed":null,"highlights":[{"at":150,"text":"Ran tests"}],"highlights_more":2,"suggestion":{"turn":5,"text":"Ship it"}}}""",
         ) as ServerMsg.ThreadMsg
         assertEquals(7L, threadMsg.thread.id)
         assertEquals(ThreadState.Limited(9999L), threadMsg.thread.state)
         assertEquals("fix/bug", threadMsg.thread.branch)
+
+        // Additive v40 links messages are ignored cleanly without disrupting the session.
+        assertEquals(ServerMsg.Ignored("links_inbox"), WireCodec.decodeServerMsg("""{"links_inbox":3}"""))
+        assertEquals(ServerMsg.Ignored("link_gone"), WireCodec.decodeServerMsg("""{"link_gone":9}"""))
+        val shellV40 = WireCodec.decodeServerMsg(
+            """{"reply":{"id":1,"result":{"Ok":{"shell":{"off":["links"],"accounts":[],"projects":[],"threads":[],"links_inbox":4}}}}}""",
+        ) as ServerMsg.ReplyMsg
+        assertTrue(shellV40.result is CallResult.Ok)
+        assertEquals(setOf("links"), ((shellV40.result as CallResult.Ok).value as Reply.ShellReply).shell.off)
         assertEquals("Ship it", threadMsg.thread.suggestion?.text)
         assertEquals("Ran tests", threadMsg.thread.highlights.first().text)
     }

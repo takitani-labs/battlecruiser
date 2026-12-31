@@ -192,10 +192,12 @@ fun SettingsSheet(
 
             HorizontalDivider(color = palette.line)
 
-            val daemonBuild = (state.linkState as? LinkState.Connected)?.daemonBuild
+            val connected = state.linkState as? LinkState.Connected
+            val daemonBuild = connected?.daemonBuild
+            val activeProto = connected?.daemonProto ?: Protocol.PROTO
             Text(
                 text = buildString {
-                    append("Battlecruiser Android ${BuildConfig.VERSION_NAME} · protocol v${Protocol.PROTO}")
+                    append("Battlecruiser Android ${BuildConfig.VERSION_NAME} · protocol v$activeProto")
                     if (!daemonBuild.isNullOrBlank()) append(" · daemon $daemonBuild")
                 },
                 color = palette.text3,
