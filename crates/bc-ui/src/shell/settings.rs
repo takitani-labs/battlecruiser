@@ -8,7 +8,7 @@ use super::scribes::Scribes;
 use super::shortcuts::Shortcuts;
 use super::starts::Starts;
 use super::translation::TranslationSettings;
-use super::view::TabSwitch;
+use super::view::{Layout, Opened, TabSwitch};
 use super::*;
 use crate::features::{About, about};
 use crate::login::Login;
@@ -491,24 +491,14 @@ impl Settings {
     fn switch(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.section == Section::Layout {
             self.rows[at].focus(window, cx);
-            let _ = self.shell.update(cx, |s, cx| {
-                let query = s.filter.read(cx).value();
-                let showing = s.pane.read(cx).showing();
-                s.threads.update(cx, |list, cx| {
-                    let layout = Arc::make_mut(&mut list.layout);
-                    if at == 0 {
-                        layout.grouped = !layout.grouped;
-                    } else {
-                        layout.tabs = !layout.tabs;
-                    }
-                    list.sync(&query, cx);
-                    list.select(showing, true, cx);
-                });
-                s.save_view_now(window, cx);
-                cx.notify();
-            });
-            cx.notify();
-            return;
+            let change = |layout: &mut Layout| {
+                if at == 0 {
+                    layout.grouped = !layout.grouped;
+                } else {
+                    layout.tabs = !layout.tabs;
+                }
+            };
+            return self.list_again(change, window, cx);
         }
         if self.waiting.is_some() {
             return;
@@ -573,6 +563,41 @@ impl Settings {
             div().children(choices),
             cx,
         )
+    }
+
+    fn list_again(
+        &mut self,
+        change: impl FnOnce(&mut Layout),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let _ = self.shell.update(cx, |s, cx| {
+            let query = s.filter.read(cx).value();
+            let showing = s.pane.read(cx).showing();
+            s.threads.update(cx, |list, cx| {
+                change(Arc::make_mut(&mut list.layout));
+                list.sync(&query, cx);
+                list.select(showing, true, cx);
+            });
+            s.save_view_now(window, cx);
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    fn opened(&self, now: Opened, cx: &Context<Self>) -> Div {
+        let p = cx.palette();
+        let choices = Opened::ALL.map(|opened| {
+            let name = opened.name();
+            button(name, name, Look::Secondary, cx)
+                .debug_selector(|| format!("opened {name} {}", opened == now))
+                .when(opened == now, |d| d.bg(p.selected).text_color(p.text))
+                .on_click(cx.listener(move |s, _, w, cx| {
+                    s.list_again(|layout| layout.opened = opened, w, cx)
+                }))
+        });
+        let choices = div().children(choices);
+        Self::option("Threads opened by agents", now.description(), choices, cx)
     }
 
     fn choose_width(&mut self, width: Width, window: &mut Window, cx: &mut Context<Self>) {
@@ -1054,6 +1079,9 @@ impl Render for Settings {
                 let layout = shell.as_ref().map(|s| &s.read(cx).threads.read(cx).layout);
                 let on = layout.map_or([false; 2], |l| [l.grouped, l.tabs]);
                 let width = layout.map_or(Width::default(), |l| l.width);
+                let opened = layout.map_or(Opened::default(), |l| l.opened);
+                let store = self.store.read(cx);
+                let agents = store.has(Feature::Agents) && store.has(Feature::Subagents);
                 div()
                     .id("layout")
                     .debug_selector(|| "layout".into())
@@ -1073,6 +1101,7 @@ impl Render for Settings {
                                 .child(self.widths(width, cx))
                                 .child(self.messages(cx))
                                 .child(tab_switch_option(self.shell.clone(), cx))
+                                .when(agents, |d| d.child(self.opened(opened, cx)))
                                 .children(self.at_login(cx)),
                         )
                     })

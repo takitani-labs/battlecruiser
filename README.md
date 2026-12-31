@@ -212,17 +212,21 @@ Open **Settings > Agents** to see the exact text, edit it, restore the default o
 
 An agent can list open threads in the same project with `"$BATTLECRUISERD" agents list` and send a message from standard input with `"$BATTLECRUISERD" agents prompt THREAD -`. Each message names the sending thread.
 
-Threads opened by agents share the original folder and worktree, appear in the sidebar and use your quota. They cannot open more threads. If you chose a permission mode, the new agent must use the same vendor and mode. An agent can answer questions in a thread it opened. Only you can grant approvals if you chose a permission mode for either thread.
+Threads opened by agents share the original folder and worktree and use your quota. In the sidebar they stand below the thread whose agent opened them. If that thread is closed or snoozed, they stand alone.
+
+To keep them out of the sidebar and the tabs, open **Settings > Layout** and set **Threads opened by agents** to **Only in Subagents**. You then reach them from the Subagents tab of the thread that opened them. The filter still finds them. One that needs an approval or an answer comes back to the sidebar until it has it. If you turn off the Subagents tab, all of them are in the sidebar.
+
+They cannot open more threads. If you chose a permission mode, the new agent must use the same vendor and mode. An agent can answer questions in a thread it opened. Only you can grant approvals if you chose a permission mode for either thread.
 
 ## Threads by project
 
 After you first choose accounts, the window shows a picture of each layout option. Both start off. To change them later, press `Ctrl+,` to open Settings and choose Layout. Click anywhere in a row, including its picture, or move with Up and Down and press Enter or Space.
 
-**Group by project** puts each project's open threads under its name. Projects stay in name order. Within a project, threads that need you come first. Click a heading or press Enter on it to fold or unfold its stack. Right-click to start a thread there, snooze the project, or fold or unfold all stacks. The threads of a snoozed project wait under Snoozed, below the list, and their agents go on. To bring it back, right-click one of them there and choose **Unsnooze project**. A thread that gets a message or asks you something comes back by itself.
+**Group by project** puts each project's open threads under its name. Projects stay in name order. Within a project, threads that need you come first, together with the thread that opened them and the others it opened. Click a heading or press Enter on it to fold or unfold its stack. Right-click to start a thread there, snooze the project, or fold or unfold all stacks. The threads of a snoozed project wait under Snoozed, below the list, and their agents go on. To bring it back, right-click one of them there and choose **Unsnooze project**. A thread that gets a message or asks you something comes back by itself.
 
 **Tabs** shows the current project's threads above the conversation in the order you started them. Scroll with the wheel and use + to start another thread there. With grouping off, the sidebar lists projects. Picking one returns to its last thread, or the first open one if that thread closed.
 
-Drag a thread or a project to where you want it. A thread moves within its project, in the sidebar or among the tabs, and both show the same order. The project then keeps that order, even when a thread needs you, and new threads come last. Press Escape to let go without moving anything. To go back, right-click the project and choose **Sort threads automatically** or **Sort projects by name**. With both options off, the list always sorts itself.
+Drag a thread or a project to where you want it. A thread moves within its project, in the sidebar or among the tabs, and both show the same order. It takes along the threads its agent opened, and you can't drag those by themselves. The project then keeps that order, even when a thread needs you, and new threads come last. Press Escape to let go without moving anything. To go back, right-click the project and choose **Sort threads automatically** or **Sort projects by name**. With both options off, the list always sorts itself.
 
 **Conversation width**, also in Layout, sets how wide the messages and the composer can get: Standard (760 pixels), Wide (1100) or Full, which uses all the room beside the sidebar. **Your messages** below it shows them as bubbles on the right or across the full width of the conversation, with the text on the left.
 

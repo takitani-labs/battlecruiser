@@ -3,6 +3,7 @@ use super::*;
 use crate::format::counted;
 use crate::keys;
 use crate::shell::strip;
+use crate::shell::view::Opened;
 use gpui::{Div, Stateful};
 use gpui_component::tooltip::Tooltip;
 
@@ -12,14 +13,17 @@ const GAP: f32 = 6.;
 pub(super) const INDENT: f32 = ARROW + GAP + TILE + GAP;
 const GUIDE: f32 = INDENT - GAP - TILE / 2.;
 const CENTER: f32 = 4. + TILE / 2.;
+/// Where the line below the sign of a project is.
+pub(super) const BRANCH: f32 = 2. * INSET + GUIDE;
 
-pub(super) fn guide(last: bool, cx: &App) -> Div {
+/// From the line at `left` to the row, which begins `INSET` further on.
+pub(super) fn guide(left: f32, height: f32, last: bool, cx: &App) -> Div {
     div()
         .absolute()
-        .left(px(2. * INSET + GUIDE))
+        .left(px(left))
         .top_0()
-        .w(px(INDENT - GUIDE - INSET))
-        .h(px(if last { CENTER + 1. } else { COMPACT }))
+        .w(px(INSET))
+        .h(px(if last { CENTER + 1. } else { height }))
         .border_l_1()
         .border_color(cx.palette().line)
         .when(last, |d| d.border_b_1().rounded_bl(px(5.)))
@@ -34,6 +38,17 @@ pub(super) fn guide(last: bool, cx: &App) -> Div {
                     .bg(cx.palette().line),
             )
         })
+}
+
+/// The line goes by a row on its way to the next branch.
+pub(super) fn rail(left: f32, cx: &App) -> Div {
+    div()
+        .absolute()
+        .left(px(left))
+        .top_0()
+        .w(px(1.))
+        .h_full()
+        .bg(cx.palette().line)
 }
 
 const STATES: [Mark; 7] = [
@@ -51,6 +66,8 @@ pub(super) struct Stack {
     pub threads: Vec<ThreadId>,
     /// The one that comes first when nobody has moved any.
     pub first: Option<ThreadId>,
+    /// The last one that stands under no other.
+    pub last: Option<ThreadId>,
     unread: bool,
     counts: [usize; STATES.len()],
     limits: Vec<Millis>,
@@ -91,8 +108,18 @@ impl Threads {
     pub(super) fn arrange(&mut self, store: &Store) {
         self.stacks.clear();
         self.projects.clear();
+        self.families.clear();
+        // Without that tab no other list leads to them.
+        let opened = if store.has(Feature::Subagents) {
+            self.layout.opened
+        } else {
+            Opened::Nested
+        };
+        self.flat.clear();
+        self.flat.extend_from_slice(&self.order[..self.open]);
+        self.families.settle(&mut self.flat, opened, store);
         if self.compact() {
-            for &id in &self.order[..self.open] {
+            for id in self.flat.drain(..) {
                 if let Some(t) = store.thread(id) {
                     self.stacks.entry(t.project).or_default().add(t);
                 }
@@ -102,8 +129,12 @@ impl Threads {
                 stack.limits.sort_unstable();
                 if let Some(hand) = self.layout.threads.get(&id) {
                     stack.threads.sort_unstable();
-                    by_hand(&mut stack.threads, hand);
+                    self.families
+                        .settle_by_hand(&mut stack.threads, hand, opened, store);
                 }
+                let nested = &self.families.nested;
+                let mut heads = stack.threads.iter().rev();
+                stack.last = heads.find(|id| !nested.contains_key(id)).copied();
                 if let Some(p) = store.project(id) {
                     names.push((id, rank::fold(&p.name)));
                 }
@@ -132,7 +163,7 @@ impl Threads {
         }
         self.tabs.sort_unstable();
         if let Some(hand) = self.project.and_then(|p| self.layout.threads.get(&p)) {
-            by_hand(&mut self.tabs, hand);
+            Families::default().settle_by_hand(&mut self.tabs, hand, Opened::Nested, store);
         }
         strip::place_tabs(&mut self.tab_edges, &self.tabs, store);
     }

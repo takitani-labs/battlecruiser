@@ -796,6 +796,19 @@ pub fn world(
             });
         }
     }
+    // The agent of the third thread opened these.
+    for (id, title) in [
+        (19, "Write the spec of the retry loop"),
+        (28, "Put the new retry loop in place"),
+        (37, "Review the new retry loop"),
+    ] {
+        if id > known.len()
+            && let Some(thread) = world.threads.get_mut(&ThreadId(id as i64))
+        {
+            thread.title = title.into();
+            thread.opened_by = Some(ThreadId(3));
+        }
+    }
     world
 }
 
