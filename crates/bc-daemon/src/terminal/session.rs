@@ -1,3 +1,4 @@
+use super::attachments::Attached;
 use super::emulator::{Emulator, Kept, fit};
 use super::shell::{self, Inside, Pty, Shell, Wire};
 use super::{Caller, Command, Commands, Left, Terminals, keys};
@@ -6,13 +7,14 @@ use crate::core::{
     interactive::{Claim, News, busy},
 };
 use crate::handover::Fd;
+use crate::pictures::Pictures;
 use alacritty_terminal::term::TermMode;
 use bc_engine::{Event, Launch};
 use bc_engine_claude::Claude;
 use bc_engine_codex::Codex;
-use bc_proto::RequestId;
 use bc_proto::terminal::{Call, Input as KeyInput, Key, Screen, Size, Update};
 use bc_proto::{CallError, ErrorCode, Reply, ThreadId};
+use bc_proto::{Prompt, RequestId};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::io;
@@ -108,6 +110,8 @@ pub(super) struct Follow {
     fresh: bool,
     #[serde(default)]
     hybrid_prompt: bool,
+    #[serde(default)]
+    attached: Option<Attached>,
     #[serde(skip)]
     behind: bool,
 }
@@ -194,13 +198,24 @@ impl InputState {
 }
 
 impl Follow {
-    fn submit(&mut self, text: String, mode: TermMode) -> Result<Vec<u8>, CallError> {
-        if self.detached || self.switching || self.keys.draft {
+    fn submit(
+        &mut self,
+        prompt: Prompt,
+        mode: TermMode,
+        pictures: &Pictures,
+    ) -> Result<Vec<u8>, CallError> {
+        if self.detached
+            || self.switching
+            || self.keys.draft
+            || self.attached.is_some()
+            || !prompt.pictures.is_empty() && self.keys.submitted != 0
+        {
             return Err(busy(
                 "Check the prompt in Terminal before sending a message.",
             ));
         }
-        if text.trim().is_empty()
+        let text = &prompt.text;
+        if prompt.is_blank()
             || text.len() > MAX_UNREAD
             || text
                 .chars()
@@ -213,14 +228,31 @@ impl Follow {
                 "Open Terminal to check the prompt. The agent has not enabled multiline paste.",
             ));
         }
-        let paste = KeyInput::Paste(text);
+        let mut bytes = if prompt.pictures.is_empty() {
+            let paste = KeyInput::Paste(prompt.text);
+            self.keys.typed(&paste);
+            keys::bytes(paste, mode)
+        } else {
+            let (sent, bytes) = Attached::prepare(
+                prompt,
+                pictures,
+                matches!(self.journal, Journal::Codex(_)),
+                mode.contains(TermMode::BRACKETED_PASTE),
+            )?;
+            if bytes.len() > MAX_UNREAD {
+                return Err(busy("The message and picture paths must fit in 1 MB."));
+            }
+            self.attached = Some(sent);
+            self.keys.draft = true;
+            self.keys.command = false;
+            self.keys.confirmation = false;
+            bytes
+        };
         self.hybrid_prompt = true;
-        self.keys.typed(&paste);
         self.keys.typed(&KeyInput::Key {
             key: Key::Enter,
             mods: Default::default(),
         });
-        let mut bytes = keys::bytes(paste, mode);
         bytes.push(b'\r');
         Ok(bytes)
     }
@@ -279,7 +311,8 @@ impl Follow {
                 self.fresh = false;
                 terminals.pictures.take_in(&mut batch);
                 let mut suggest = false;
-                for event in &batch {
+                for event in &mut batch {
+                    Attached::restore(&mut self.attached, event);
                     self.keys.recorded(event);
                     if let Event::TurnEnded(outcome) = event {
                         suggest = std::mem::take(&mut self.hybrid_prompt)
@@ -492,6 +525,7 @@ pub fn run(
                         keys: InputState::default(),
                         fresh,
                         hybrid_prompt: false,
+                        attached: None,
                         behind: false,
                     };
                     Ok((
@@ -703,7 +737,7 @@ impl Session {
             }
             tokio::select! {
                 biased;
-                Some(command) = commands.recv() => self.obey(command),
+                Some(command) = commands.recv() => self.obey(command, &terminals.pictures),
                 status = shell.process.wait() => {
                     if let Ok(status) = status && !status.success() {
                         self.failure = Some(format!("The agent exited with {status}."));
@@ -820,7 +854,7 @@ impl Session {
     }
 
     /// Dropping a caller tells it that what it wants is gone.
-    fn obey(&mut self, command: Command) {
+    fn obey(&mut self, command: Command, pictures: &Pictures) {
         let (caller, call) = match command {
             Command::Call(caller, call) => (caller, call),
             Command::Native(caller) => {
@@ -883,11 +917,11 @@ impl Session {
             Call::Input(_) | Call::Submit(_) if self.input.len() >= MAX_UNREAD => {
                 return caller.reply(Err(error(ErrorCode::Busy)));
             }
-            Call::Submit(text) => {
+            Call::Submit(prompt) => {
                 let Some(agent) = &mut self.agent else {
                     return caller.reply(Err(error(ErrorCode::Denied)));
                 };
-                match agent.submit(text, self.emulator.mode()) {
+                match agent.submit(prompt, self.emulator.mode(), pictures) {
                     Ok(bytes) => {
                         self.used = true;
                         self.input.extend(bytes);

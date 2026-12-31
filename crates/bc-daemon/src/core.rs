@@ -30,6 +30,7 @@ use crate::{agent, db, output};
 use bc_engine::{Command, Event, Key};
 use bc_proto::*;
 pub use brief::{BriefJob, BriefResult};
+pub(crate) use calls::check_message;
 pub use handover::Kept;
 use rusqlite::{Connection, OptionalExtension, Result as Sql, params};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};

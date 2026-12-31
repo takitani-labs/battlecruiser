@@ -27,7 +27,7 @@ pub enum Call {
     /// `Done`, or `Busy` when the program does not read what it was sent before.
     Input(Input),
     /// `Done`. One message from the Hybrid composer, in an attached agent terminal only.
-    Submit(String),
+    Submit(crate::Prompt),
     /// `Done`. Reopen the idle agent with these settings, keeping its saved session.
     Restart(Box<crate::Config>),
     /// `Done`. For all clients.

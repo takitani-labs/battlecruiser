@@ -464,9 +464,7 @@ impl Pane {
                     .min_h(px(field_min_h))
                     .items_start(),
             );
-        let error = self.refusal(cx).or_else(|| {
-            (hybrid && !self.current()?.draft.tiles.is_empty()).then(|| "Switch to Native to send attachments.".into())
-        }).or_else(|| self.current()?.draft.fault()).or_else(|| {
+        let error = self.refusal(cx).or_else(|| self.current()?.draft.fault()).or_else(|| {
             (self.current()?.draft.pending() && *store.link() != crate::store::Link::Online)
                 .then(|| "There is no connection to the daemon. Pictures will be saved when it returns.".into())
         });

@@ -140,8 +140,10 @@ impl Run {
     ) -> Sql<()> {
         let parent = self.hidden.get(&item.id).copied();
         db::save_item(&c.db, self.row.id, parent, None, &item)?;
-        if let Some(bodies) = bodies {
+        if bodies.is_some() || matches!(&item.content, Content::User(p) if !p.pictures.is_empty()) {
             c.list_pictures(self.row.id, parent, &item)?;
+        }
+        if let Some(bodies) = bodies {
             db::save_bodies(&c.db, item.id, &bodies, item.in_file().is_some())?;
             let mut parts = item.parts.iter().zip(&bodies);
             if let Some((_, Some(text))) = parts.find(|(p, _)| p.format == Format::Output) {

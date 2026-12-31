@@ -381,8 +381,8 @@ fn hybrid_keeps_one_terminal_and_sends_only_on_enter(cx: &mut TestAppContext) {
             } => {
                 assert_eq!(key, instance);
                 match call {
-                    Pty::Submit(text) => {
-                        assert_eq!(text, "a\nb");
+                    Pty::Submit(prompt) => {
+                        assert_eq!(prompt, "a\nb".into());
                         return id;
                     }
                     Pty::Show(_) => attached += 1,
@@ -442,6 +442,64 @@ fn hybrid_call(ui: &Ui<'_>) -> (u64, Call) {
             _ => return pair,
         }
     }
+}
+
+#[gpui::test]
+fn hybrid_waits_for_pictures_and_keeps_them_until_the_terminal_accepts(cx: &mut TestAppContext) {
+    use crate::previews::tests::photo;
+    let mut ui = Ui::open(cx, Default::default());
+    let live = terminal_live();
+    let instance = live.interactive.unwrap().instance;
+    ui.live(live);
+    ui.click("Hybrid");
+    ui.paste_picture(1, "ctrl-v");
+    ui.keys("a enter");
+    let (keep, call) = hybrid_call(&ui);
+    assert!(matches!(call, Call::KeepPicture { .. }));
+    ui.update(|p, _, _| assert!(p.current().unwrap().draft.hold.is_some()));
+    ui.reply(keep, Ok(Reply::Picture(photo(1))));
+    let (submit, call) = hybrid_call(&ui);
+    assert_eq!(
+        call,
+        Call::AgentTerminal {
+            instance,
+            call: Pty::Submit(pictures::prompt("[Image #1] a", &[1]))
+        }
+    );
+    ui.error(submit, ErrorCode::Busy);
+    assert_eq!(ui.tiles(), pictures::shown([1]));
+    assert_eq!(ui.text(), "[Image #1] a");
+    ui.keys("ctrl-a backspace enter");
+    let (submit, call) = hybrid_call(&ui);
+    assert_eq!(
+        call,
+        Call::AgentTerminal {
+            instance,
+            call: Pty::Submit(pictures::prompt("", &[1]))
+        }
+    );
+    ui.reply(submit, Ok(Reply::Done));
+    assert!(ui.tiles().is_empty());
+    assert_eq!(ui.text(), "");
+}
+
+#[gpui::test]
+fn a_pending_picture_cannot_send_to_a_replacement_terminal(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.live(terminal_live());
+    ui.click("Hybrid");
+    ui.paste_picture(2, "ctrl-v");
+    ui.keys("enter");
+    let (keep, call) = hybrid_call(&ui);
+    assert!(matches!(call, Call::KeepPicture { .. }));
+    ui.live(terminal_live());
+    ui.reply(keep, Ok(Reply::Picture(crate::previews::tests::photo(2))));
+    ui.update(|p, _, _| {
+        let local = p.current().unwrap();
+        assert!(local.draft.hold.is_none() && !local.submitting);
+        assert!(local.draft.fault().is_some());
+    });
+    assert_eq!(ui.tiles(), pictures::shown([2]));
 }
 
 #[gpui::test]

@@ -10,7 +10,7 @@ use bc_engine::Image;
 use bc_proto::{CallError, ErrorCode, MAX_PICTURE_BYTES, Picture, PictureId};
 use sha2::{Digest as _, Sha256};
 use std::fs::{self, DirBuilder, File};
-use std::io::{self, ErrorKind, Write as _};
+use std::io::{self, ErrorKind, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -308,6 +308,40 @@ impl Pictures {
             },
         })?;
         Ok(BASE64_STANDARD.encode(file))
+    }
+
+    /// The CLI needs a filename with an extension. Editing that file must leave the archived original intact.
+    pub fn for_terminal(&self, picture: Picture) -> Result<String, CallError> {
+        let original = self.path(picture.id, false);
+        let file = system::open_plain(&original, false).map_err(|_| gone())?;
+        let meta = file.metadata().map_err(|_| gone())?;
+        if !meta.is_file()
+            || meta.len() != picture.bytes
+            || picture.bytes > MAX_PICTURE_BYTES as u64
+        {
+            return Err(gone());
+        }
+        let mut data = Vec::with_capacity(picture.bytes as usize);
+        file.take(picture.bytes + 1)
+            .read_to_end(&mut data)
+            .map_err(|_| gone())?;
+        if data.len() as u64 != picture.bytes || digest(&data) != picture.id {
+            return Err(gone());
+        }
+        let ext = media_type(&data)
+            .and_then(|s| s.strip_prefix("image/"))
+            .ok_or_else(gone)?;
+        let path = original.with_extension(ext);
+        let name = path
+            .to_str()
+            .filter(|s| path.is_absolute() && !s.contains('"') && !s.contains(char::is_control))
+            .ok_or_else(|| no_picture("The terminal can't use the path to this picture.".into()))?;
+        let _one = self.alone();
+        put(&path, &data, false).map_err(|error| CallError {
+            code: ErrorCode::Internal,
+            message: format!("The picture couldn't be prepared for the terminal: {error}"),
+        })?;
+        Ok(name.into())
     }
 
     /// In the order in which the message has them.

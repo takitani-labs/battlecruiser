@@ -411,7 +411,7 @@ impl Pane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.release_hold(place, cx);
+        self.release_hold(place, window, cx);
         if self.place() == Some(place) {
             self.check_tile_focus(window, cx);
             self.refresh(window, cx);

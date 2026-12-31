@@ -71,7 +71,9 @@ impl Pane {
             if let Some(place) = self.place()
                 && let Some(local) = self.local.get_mut(&place)
             {
-                local.draft.hold = None;
+                if matches!(local.draft.hold, Some(message::Hold::Native(_))) {
+                    local.draft.hold = None;
+                }
                 if local.view == AgentView::Hybrid && owner.detached {
                     local.view = AgentView::Terminal;
                     if let Some(terminal) = &self.terminal
@@ -160,7 +162,6 @@ impl Pane {
                     && !l.configuring
                     && l.returning.is_none()
                     && !l.draft.locked()
-                    && l.draft.tiles.is_empty()
                     && !l.draft.is_blank()
             })
     }
@@ -176,6 +177,12 @@ impl Pane {
         let (Some(place), Some(config)) = (self.place(), self.config(cx)) else {
             return;
         };
+        let draft = &mut self.local.entry(place).or_default().draft;
+        if let Some(why) = draft.limit() {
+            draft.error = Some(why);
+            cx.notify();
+            return;
+        }
         if !self.translate_for_send(place, config, window, cx) {
             self.submit_hybrid(window, cx);
         }
@@ -190,15 +197,21 @@ impl Pane {
             return;
         };
         let local = self.local.entry(place).or_default();
+        if local.draft.pending() {
+            local.draft.hold = Some(message::Hold::Hybrid(owner.instance));
+            self.save_tiles(place, cx);
+            cx.notify();
+            return;
+        }
         let revision = local.draft.revision;
-        let text = local.draft.text.to_string();
+        let prompt = local.draft.prompt();
         local.submitting = true;
         local.draft.error = None;
         cx.notify();
         let answer = self.call(
             Call::AgentTerminal {
                 instance: owner.instance,
-                call: bc_proto::terminal::Call::Submit(text),
+                call: bc_proto::terminal::Call::Submit(prompt),
             },
             cx,
         );
@@ -210,7 +223,7 @@ impl Pane {
             cx.notify();
             match result {
                 Ok(Reply::Done) if local.draft.revision == revision => {
-                    local.draft.edit(Default::default());
+                    local.draft.put(&Default::default());
                     if this.place() == Some(place) {
                         this.restore_field(window, cx);
                     }
@@ -274,6 +287,7 @@ impl Pane {
             self.menu = None;
             local.terminal_error = None;
             if view != AgentView::Hybrid {
+                local.draft.hold = None;
                 if self.dictates_here() {
                     self.finish_dictation(cx);
                 }

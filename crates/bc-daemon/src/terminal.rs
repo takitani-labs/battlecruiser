@@ -1,6 +1,7 @@
 //! The shells of the threads. Each has a thread of its own, so that what it prints holds up neither the hub nor the
 //! sockets.
 
+mod attachments;
 mod emulator;
 mod keys;
 mod session;

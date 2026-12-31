@@ -754,6 +754,73 @@ exec sleep 60
 }
 
 #[test]
+fn hybrid_sends_one_prompt_with_the_original_pictures_and_restores_their_tags() {
+    use crate::pictures::PNG;
+    let script = r#"#!/bin/sh
+set -eu
+while [ "$1" != --session-id ]; do shift; done
+dir="$CLAUDE_CONFIG_DIR/projects/$(printf %s "$PWD" | tr -c 'a-zA-Z0-9' '-')"
+mkdir -p "$dir"
+stty -echo icanon icrnl
+printf '\033[?2004hready'
+IFS= read -r input
+printf '%s' "$input" > "$HOME/typed"
+line=$(printf '%s' "$input" | sed 's/^......//;s/......$//')
+printf '{"type":"user","message":{"content":"%s"}}\n' "$line" >> "$dir/$2.jsonl"
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"got both"}],"stop_reason":"end_turn"}}' >> "$dir/$2.jsonl"
+echo '{"type":"system","subtype":"turn_duration"}' >> "$dir/$2.jsonl"
+exec sleep 60
+"#;
+    let (mut home, mut w) = setup(script, false);
+    let instance = w.open(T).live.interactive.unwrap().instance;
+    let terminal = |call| Call::AgentTerminal { instance, call };
+    until(WAIT, || {
+        format!("{:?}", w.call(terminal(Pty::Show(SIZE))))
+            .contains("ready")
+            .then_some(())
+    });
+    let png = w.keep(PNG, None);
+    let jpg = w.keep("/9j/AA==", None);
+    let prompt = Prompt {
+        text: "[Image #1] compare".into(),
+        pictures: vec![png, jpg],
+    };
+    let mut bad = prompt.clone();
+    bad.pictures[1].id.0[0] ^= 1;
+    assert_eq!(
+        w.result(terminal(Pty::Submit(bad))).unwrap_err().code,
+        ErrorCode::NotFound
+    );
+    assert_eq!(w.call(terminal(Pty::Submit(prompt.clone()))), Reply::Done);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| !t.albums.is_empty());
+    let first = home.path(&format!("state/pictures/{}.png", png.id));
+    let second = home.path(&format!("state/pictures/{}.jpeg", jpg.id));
+    assert_eq!(fs::read(&first).unwrap(), b"\x89PNG\r\n\x1a\n");
+    assert_eq!(fs::read(&second).unwrap(), [255, 216, 255, 0]);
+    assert_eq!(
+        home.read("typed"),
+        format!(
+            "\x1b[200~[Image #1] @{} [Image #2] @{} compare\x1b[201~",
+            first.display(),
+            second.display()
+        )
+    );
+    assert_eq!(users(&t), [prompt.text.as_str()]);
+    assert_eq!(t.page.items[0].content, Content::User(prompt));
+    assert_eq!(t.albums[0].looks.len(), 2);
+    assert_eq!(t.live.interactive.unwrap().instance, instance);
+    assert_eq!(
+        w.call(Call::CloseThread {
+            thread: T,
+            stop: true
+        }),
+        Reply::Done
+    );
+    home.stop(true);
+}
+
+#[test]
 fn hybrid_reopens_the_idle_session_with_its_new_settings_and_keeps_tool_images() {
     use crate::pictures::{PNG, looked};
     let script = r#"#!/bin/sh

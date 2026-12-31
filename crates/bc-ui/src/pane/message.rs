@@ -27,6 +27,11 @@ enum Delivery {
     Refused(RequestId),
 }
 
+pub(super) enum Hold {
+    Native(Config),
+    Hybrid(RequestId),
+}
+
 #[derive(Default)]
 pub(super) struct Draft {
     pub text: Rope,
@@ -34,7 +39,7 @@ pub(super) struct Draft {
     /// Whether the new thread gets a worktree: what the person chose, or saw when it was saved.
     pub worktree: Option<bool>,
     /// Enter was pressed. It goes out by itself as soon as the daemon has all of its pictures.
-    pub hold: Option<Config>,
+    pub hold: Option<Hold>,
     pub revision: u64,
     pub error: Option<String>,
     /// Why what was pasted is not there. Whoever goes on typing meanwhile must see it too, so only the next paste and the
@@ -137,7 +142,7 @@ impl Draft {
     }
 
     /// Asked again when the message goes out. What is still being read may be here already.
-    fn limit(&self) -> Option<String> {
+    pub(super) fn limit(&self) -> Option<String> {
         let pictures: Vec<_> = self.tiles.iter().filter_map(Tile::picture).collect();
         let count = pictures.len();
         if count > MAX_PICTURES {
@@ -747,22 +752,43 @@ impl Pane {
         }
         let draft = &mut self.local.entry(place).or_default().draft;
         if draft.pending() {
-            draft.hold = Some(config);
+            draft.hold = Some(Hold::Native(config));
             self.save_tiles(place, cx);
         } else {
             self.submit(place, config, cx);
         }
     }
 
-    pub(super) fn release_hold(&mut self, place: Place, cx: &mut Context<Self>) {
+    pub(super) fn release_hold(
+        &mut self,
+        place: Place,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let draft = &mut self.local.entry(place).or_default().draft;
-        if !draft.pending()
-            && let Some(config) = draft.hold.take()
-        {
-            if let Some(why) = draft.limit() {
-                draft.error = Some(why);
-            } else {
-                self.submit(place, config, cx);
+        if draft.pending() {
+            return;
+        }
+        let Some(hold) = draft.hold.take() else {
+            return;
+        };
+        if let Some(why) = draft.limit() {
+            draft.error = Some(why);
+            return;
+        }
+        match hold {
+            Hold::Native(config) => self.submit(place, config, cx),
+            Hold::Hybrid(instance) => {
+                if self.place() == Some(place)
+                    && self.owner(cx).is_some_and(|o| o.instance == instance)
+                    && self.can_submit(cx)
+                {
+                    self.submit_hybrid(window, cx);
+                } else {
+                    self.local.entry(place).or_default().draft.error = Some(
+                        "The terminal changed while saving pictures. Check the draft before sending.".into(),
+                    );
+                }
             }
         }
     }

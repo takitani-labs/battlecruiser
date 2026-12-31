@@ -24,7 +24,7 @@ pub(super) fn thread(call: &Call) -> Option<ThreadId> {
     }
 }
 
-fn check_message(prompt: &Prompt) -> Result<(), CallError> {
+pub(crate) fn check_message(prompt: &Prompt) -> Result<(), CallError> {
     if prompt.is_blank() {
         return Err(CallError {
             code: ErrorCode::Internal,

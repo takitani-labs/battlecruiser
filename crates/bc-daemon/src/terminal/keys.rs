@@ -94,7 +94,7 @@ fn control(c: char) -> char {
 }
 
 /// Without an escape the text cannot end the paste, and without control characters it cannot press keys.
-fn paste(text: &str, bracketed: bool) -> String {
+pub(super) fn paste(text: &str, bracketed: bool) -> String {
     let text = text.replace("\r\n", "\n");
     let harmless = |c: &char| !c.is_control() || matches!(c, '\n' | '\r' | '\t');
     let text = text.chars().filter(harmless);

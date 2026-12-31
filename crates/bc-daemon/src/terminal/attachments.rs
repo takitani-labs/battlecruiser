@@ -1,0 +1,151 @@
+use super::keys;
+use crate::core::{check_message, interactive::busy};
+use crate::pictures::Pictures;
+use bc_engine::Event;
+use bc_proto::{CallError, Content, Prompt, tag};
+use serde::{Deserialize, Serialize};
+
+/// A CLI records its own picture references. Keep the composer's text for that record only.
+#[derive(Serialize, Deserialize)]
+pub(super) struct Attached {
+    echo: String,
+    prompt: Prompt,
+}
+
+impl Attached {
+    pub(super) fn prepare(
+        prompt: Prompt,
+        pictures: &Pictures,
+        codex: bool,
+        bracketed: bool,
+    ) -> Result<(Self, Vec<u8>), CallError> {
+        check_message(&prompt)?;
+        if codex && !bracketed {
+            return Err(busy("Wait for Codex to enable image paste in Terminal."));
+        }
+        let mut text = prompt.text.trim_start();
+        let mut input = Vec::new();
+        let mut echo = String::new();
+        for (i, picture) in prompt.pictures.iter().enumerate() {
+            let path = pictures.for_terminal(*picture)?;
+            let path = if path.contains(char::is_whitespace) || path.contains('\'') {
+                format!("\"{path}\"")
+            } else {
+                path
+            };
+            let marker = tag(i);
+            if let Some(rest) = text.strip_prefix(&marker) {
+                text = rest.trim_start();
+            }
+            echo.push_str(&marker);
+            echo.push(' ');
+            if codex {
+                // Codex replaces a paste containing just one path with a numbered image.
+                input.extend(keys::paste(&path, true).as_bytes());
+            } else {
+                // Claude resolves @ references at submit time. A separate path paste races Enter.
+                echo.push('@');
+                echo.push_str(&path);
+                echo.push(' ');
+            }
+        }
+        echo.push_str(text);
+        let paste = if codex { text } else { &echo };
+        if !paste.is_empty() {
+            input.extend(keys::paste(paste, bracketed).as_bytes());
+        }
+        Ok((Self { echo, prompt }, input))
+    }
+
+    pub(super) fn restore(pending: &mut Option<Self>, event: &mut Event) {
+        if let Event::Item {
+            parent: None,
+            content: Content::User(prompt),
+            ..
+        } = event
+            && let Some(sent) = pending.take()
+            && prompt.text.trim() == sent.echo.trim()
+        {
+            *prompt = sent.prompt;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bc_engine::Key;
+    use bc_proto::Status;
+    use std::fs;
+
+    fn user(text: &str) -> Event {
+        Event::Item {
+            key: Key(1),
+            parent: None,
+            status: Status::Done,
+            content: Content::User(text.into()),
+            parts: None,
+        }
+    }
+
+    #[test]
+    fn codex_gets_one_paste_per_file_and_keeps_the_original_prompt_across_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        let pictures = Pictures::new(dir.path().join("with spaces"));
+        let a = pictures.keep("iVBORw0KGgo=", None, 1, 1).unwrap();
+        let b = pictures.keep("/9j/AA==", None, 2, 2).unwrap();
+        let prompt = Prompt {
+            text: "[Image #1] [Image #2] compare".into(),
+            pictures: vec![a, b],
+        };
+        assert!(Attached::prepare(prompt.clone(), &pictures, true, false).is_err());
+        let (sent, input) = Attached::prepare(prompt.clone(), &pictures, true, true).unwrap();
+        let base = dir.path().join("with spaces");
+        let png = base.join(format!("{}.png", a.id));
+        let jpg = base.join(format!("{}.jpeg", b.id));
+        assert_eq!(
+            input,
+            format!(
+                "\x1b[200~\"{}\"\x1b[201~\x1b[200~\"{}\"\x1b[201~\x1b[200~compare\x1b[201~",
+                png.display(),
+                jpg.display()
+            )
+            .as_bytes()
+        );
+        let mut pending =
+            serde_json::from_value(serde_json::to_value(Some(sent)).unwrap()).unwrap();
+        let mut event = user(&prompt.text);
+        Attached::restore(&mut pending, &mut event);
+        assert!(pending.is_none());
+        assert!(matches!(event, Event::Item { content: Content::User(p), .. } if p == prompt));
+        fs::write(&png, "edited").unwrap();
+        assert_eq!(pictures.data(a.id, false, true).unwrap(), "iVBORw0KGgo=");
+    }
+
+    #[test]
+    fn a_picture_without_text_still_has_a_path_and_never_attaches_to_another_message() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("with spaces");
+        let pictures = Pictures::new(base.clone());
+        let picture = pictures.keep("iVBORw0KGgo=", None, 1, 1).unwrap();
+        let prompt = Prompt {
+            text: String::new(),
+            pictures: vec![picture],
+        };
+        let (sent, input) = Attached::prepare(prompt.clone(), &pictures, false, false).unwrap();
+        let path = base.join(format!("{}.png", picture.id));
+        assert_eq!(
+            input,
+            format!("[Image #1] @\"{}\" ", path.display()).as_bytes()
+        );
+        let mut other = user("different");
+        let mut pending = Some(sent);
+        Attached::restore(&mut pending, &mut other);
+        assert!(
+            matches!(other, Event::Item { content: Content::User(p), .. } if p == Prompt::from("different"))
+        );
+        assert!(pending.is_none());
+        fs::write(base.join(picture.id.to_string()), b"changed!").unwrap();
+        assert!(Attached::prepare(prompt, &pictures, false, true).is_err());
+    }
+}
