@@ -139,7 +139,8 @@ impl Watch {
         use inotify::CreateFlags;
         let events = inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC)?;
         Ok(Self {
-            events: AsyncFd::with_interest(events, Interest::READABLE)?,
+            // SAFETY: it owns the descriptor, which stays open and the same until it is dropped.
+            events: unsafe { AsyncFd::register_with_interest(events, Interest::READABLE) }?,
             on: None,
             sees_all: false,
         })

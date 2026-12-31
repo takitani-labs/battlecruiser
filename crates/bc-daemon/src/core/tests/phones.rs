@@ -590,7 +590,7 @@ fn rows(db: &Connection) -> Vec<String> {
     let tables = tables.query_map([], |r| r.get::<_, String>(0)).unwrap();
     for table in tables.map(Result::unwrap) {
         let mut read = db.prepare(&format!("SELECT * FROM {table}")).unwrap();
-        let names = read.column_names().into_iter().enumerate();
+        let names = read.column_names().enumerate();
         let old: Vec<_> = names.filter(|(_, name)| *name != "phone").collect();
         let old: Vec<_> = old.into_iter().map(|(i, _)| i).collect();
         let read = read.query_map([], |r| {

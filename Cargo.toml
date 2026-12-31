@@ -40,7 +40,7 @@ rustix = { version = "1", features = ["event"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rustls-native-certs = "0.8"
 rustls-pki-types = { version = "1", default-features = false, features = ["std"] }
-rusqlite = { version = "0.40.1", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 rustc-hash = "2"
 serde = { version = "1", features = ["derive"] }
 # GPUI turns `preserve_order` on for the whole graph. Without it here a crate built alone would order keys differently.

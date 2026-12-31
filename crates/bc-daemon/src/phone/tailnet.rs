@@ -108,7 +108,9 @@ pub struct News(AsyncFd<OwnedFd>);
 
 impl News {
     pub fn new() -> io::Result<Self> {
-        let news = AsyncFd::with_interest(system::address_news()?, Interest::READABLE)?;
+        let news = system::address_news()?;
+        // SAFETY: it owns the descriptor, which stays open and the same until it is dropped.
+        let news = unsafe { AsyncFd::register_with_interest(news, Interest::READABLE) }?;
         Ok(Self(news))
     }
 

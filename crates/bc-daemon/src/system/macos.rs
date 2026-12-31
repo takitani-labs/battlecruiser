@@ -217,7 +217,8 @@ impl Watch {
         fcntl_setfd(&events, FdFlags::CLOEXEC)?;
         Ok(Self {
             // A queue can be read from and not written to.
-            events: AsyncFd::with_interest(events, Interest::READABLE)?,
+            // SAFETY: it owns the descriptor, which stays open and the same until it is dropped.
+            events: unsafe { AsyncFd::register_with_interest(events, Interest::READABLE) }?,
             on: None,
             sees_all: false,
         })

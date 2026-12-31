@@ -156,6 +156,11 @@ dependencies {
     implementation(libs.camerax.view)
     implementation(libs.zxing.core)
 
+    constraints {
+        // CameraX still asks for a version with GHSA-xxph-c9ww-hj94.
+        implementation(libs.guava)
+    }
+
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)

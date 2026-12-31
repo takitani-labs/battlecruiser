@@ -54,7 +54,8 @@ pub struct Wire(AsyncFd<Pty>);
 
 impl Wire {
     pub fn new(pty: &Pty, _: &mut Shell) -> io::Result<Self> {
-        AsyncFd::new(pty.clone()).map(Self)
+        // SAFETY: the `Arc` keeps the file open, and it is always the same one.
+        Ok(Self(unsafe { AsyncFd::register(pty.clone()) }?))
     }
 
     pub async fn write(&self, bytes: &[u8]) -> io::Result<usize> {
