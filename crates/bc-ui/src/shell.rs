@@ -239,6 +239,9 @@ impl Shell {
                 {
                     this.reconnect_picture(cx);
                 }
+                if *event == crate::store::StoreEvent::Recent {
+                    this.refresh_places(cx);
+                }
             }),
             cx.subscribe(&filter, |this, _, event, cx| {
                 if matches!(event, InputEvent::Change) {

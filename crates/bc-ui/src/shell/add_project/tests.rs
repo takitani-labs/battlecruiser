@@ -631,6 +631,36 @@ fn a_new_thread_can_start_where_an_agent_worked(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_repository_made_since_the_last_look_joins_the_open_list(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(6));
+    app.worked_in(&["/lab/mango"], cx);
+    key(cx, "ctrl-shift-n p a p enter");
+    focused(cx, context::PICKER);
+    assert!(cx.debug_bounds("looking").is_some());
+    app.found(&["/lab/papaya", "/lab/mango"], cx);
+    assert!(cx.debug_bounds("looking").is_none());
+    key(cx, "enter");
+    assert_eq!(app.call().1, adds("/lab/papaya"));
+}
+
+#[gpui::test]
+fn a_later_look_leaves_the_cursor_on_its_folder(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, snapshot(6));
+    app.worked_in(&["/a/api", "/b/api"], cx);
+    key(cx, "ctrl-shift-n a p i down");
+    app.found(&["/b/api", "/c/api", "/a/api"], cx);
+    key(cx, "enter");
+    assert_eq!(app.call().1, adds("/b/api"));
+
+    // Before anything is typed it is on the current project, which has the same place in both.
+    app.worked_in(&["/a/one"], cx);
+    key(cx, "ctrl-shift-n");
+    app.found(&["/a/new", "/a/one"], cx);
+    key(cx, "enter");
+    assert_eq!(app.showing(cx), Some(Showing::New(ProjectId(2))));
+}
+
+#[gpui::test]
 fn turning_off_search_keeps_the_word_as_a_folder_filter(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, snapshot(0));
     app.worked_in(&["/lab/importer", "/lab/other"], cx);

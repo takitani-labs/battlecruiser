@@ -554,6 +554,11 @@ impl Store {
         }
     }
 
+    /// Whether an answer to that is still to come.
+    pub(crate) fn is_looking(&self) -> bool {
+        self.waiting.values().any(|w| matches!(w, Waiting::Recent))
+    }
+
     fn reset_recent(&mut self) {
         self.waiting.retain(|_, w| !matches!(w, Waiting::Recent));
         self.recent = None;

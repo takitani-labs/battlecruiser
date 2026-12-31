@@ -13,7 +13,9 @@ use crate::picker::{Choice, Picker, PickerEvent, Symbol};
 use crate::rank;
 use crate::store::{CallFailed, Link};
 use crate::theme::{AROUND, GUTTER};
-use crate::widgets::{Look, button, dialog, field, icon, input, keycap, keycap_exact};
+use crate::widgets::{
+    Look, ROW, button, dialog, field, icon, input, keycap, keycap_exact, waiting,
+};
 use bc_proto::{Call, Reply};
 use gpui::{AnyElement, Pixels, ScrollHandle, point};
 use gpui_component::{FocusTrapElement as _, input::SelectAll, scroll::ScrollableElement as _};
@@ -197,12 +199,8 @@ impl Shell {
         cx.notify();
     }
 
-    pub(super) fn choose_project(
-        &mut self,
-        current: Option<ProjectId>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// The projects by name, and behind them the folders that can become one, the latest first.
+    fn places(&self, cx: &App) -> Vec<Choice<Target>> {
         let store = self.store.read(cx);
         let choice = |value, symbol, name: &str, path: &str, note: String| Choice {
             value,
@@ -215,12 +213,7 @@ impl Shell {
             off: false,
         };
         let mut projects: Vec<_> = store.projects().collect();
-        if projects.is_empty() {
-            return self.add_project(window, cx);
-        }
         projects.sort_by_cached_key(|p| rank::fold(&p.name));
-        let at = projects.iter().position(|p| Some(p.id) == current);
-        let at = at.unwrap_or(0);
         let projects = projects.into_iter().map(|p| {
             let symbol = Symbol::Project(store.tint(p.id));
             let target = Target::Project(p.id);
@@ -241,7 +234,31 @@ impl Shell {
             let target = Target::Folder(k.path.clone());
             choice(target, symbol, &k.name, &k.path, note)
         });
-        let choices = projects.chain(others).collect();
+        projects.chain(others).collect()
+    }
+
+    /// The daemon looked again while the list is open.
+    pub(super) fn refresh_places(&mut self, cx: &mut Context<Self>) {
+        let Some(Dialog::Projects(picker, _)) = self.layer.as_ref().map(|l| &l.content) else {
+            return;
+        };
+        let (picker, places) = (picker.clone(), self.places(cx));
+        // Two folders can have one name, but not one path.
+        picker.update(cx, |picker, cx| picker.replace(places, |c| &c.detail, cx));
+    }
+
+    pub(super) fn choose_project(
+        &mut self,
+        current: Option<ProjectId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.store.read(cx).projects().next().is_none() {
+            return self.add_project(window, cx);
+        }
+        let choices = self.places(cx);
+        let here = |c: &Choice<_>| matches!(c.value, Target::Project(id) if Some(id) == current);
+        let at = choices.iter().position(here).unwrap_or(0);
         let picker =
             cx.new(|cx| Picker::new("New thread in project", 558., choices, at, window, cx));
         let sub = cx.subscribe_in(&picker, window, |this, _, event, window, cx| match event {
@@ -462,7 +479,19 @@ impl Shell {
         let layer = self.layer.as_ref()?;
         let p = cx.palette();
         let (width, content) = match &layer.content {
-            Dialog::Projects(picker, _sub) => (576., div().p(px(8.)).child(picker.clone())),
+            Dialog::Projects(picker, _sub) => {
+                // A repository that an agent just made is missing until then.
+                let looking = picker.read(cx).is_empty() && self.store.read(cx).is_looking();
+                let line = looking.then(|| {
+                    waiting("Looking where your agents worked")
+                        .debug_selector(|| "looking".into())
+                        .h(px(ROW))
+                        .px(px(12.))
+                        .text_color(p.text_2)
+                });
+                let content = div().p(px(8.)).child(picker.clone()).children(line);
+                (576., content)
+            }
             Dialog::Settings(view, _sub) => {
                 let width = if view.read(cx).has_sections(cx) {
                     860.

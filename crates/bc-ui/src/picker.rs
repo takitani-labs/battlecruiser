@@ -141,22 +141,43 @@ impl<T: Clone + 'static> Picker<T> {
             .map(|c| &c.label)
             .ne(choices.iter().map(|c| &c.label))
         {
-            let before = self
-                .shown
-                .get(self.cursor)
-                .and_then(|i| self.choices.get(*i))
-                .map(|c| c.label.clone());
-            self.names = choices.iter().map(|c| fold(&c.label)).collect();
-            self.shown = rank(&self.filter.read(cx).value(), &self.names);
-            let cursor = before
-                .and_then(|label| self.shown.iter().position(|&i| choices[i].label == label))
-                .unwrap_or_default();
-            self.move_to(cursor, cx);
+            self.replace(choices, |c| &c.label, cx);
+        } else {
+            self.choices = choices;
         }
-        self.choices = choices;
         self.note = note;
         self.defaults = defaults;
         cx.notify();
+    }
+
+    /// The cursor stays on the choice with the same `key`.
+    pub fn replace(
+        &mut self,
+        choices: Vec<Choice<T>>,
+        key: impl Fn(&Choice<T>) -> &SharedString,
+        cx: &mut Context<Self>,
+    ) {
+        let before = self
+            .shown
+            .get(self.cursor)
+            .and_then(|i| self.choices.get(*i))
+            .map(|c| key(c).clone());
+        self.names = choices.iter().map(|c| fold(&c.label)).collect();
+        self.shown = rank(&self.filter.read(cx).value(), &self.names);
+        let cursor = before
+            .and_then(|before| self.shown.iter().position(|&i| *key(&choices[i]) == before))
+            .unwrap_or_default();
+        self.choices = choices;
+        // Otherwise a list that was scrolled with the mouse would jump back.
+        if cursor != self.cursor {
+            self.move_to(cursor, cx);
+        }
+        cx.notify();
+    }
+
+    /// Whether nothing matches what was typed.
+    pub fn is_empty(&self) -> bool {
+        self.shown.is_empty()
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
