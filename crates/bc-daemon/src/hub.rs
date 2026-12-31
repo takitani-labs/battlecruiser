@@ -339,10 +339,10 @@ impl Hub {
                     | Input::Stop(..)
                     | Input::Newer(..)
                     | Input::Call(_, Call::CloseThread { .. } | Call::ExportThread { .. }) => {
-                        core.shells = self.terminals.busy()
+                        core.shells = self.terminals.busy_shells()
                     }
                     #[cfg(unix)]
-                    Input::Exported(..) => core.shells = self.terminals.busy(),
+                    Input::Exported(..) => core.shells = self.terminals.busy_shells(),
                     _ => {}
                 }
                 batch.push(incoming.input);
@@ -622,6 +622,7 @@ impl Hub {
             Out::TakeFile(left) => self.outputs.take(left),
             Out::LetGo(item) => self.outputs.let_go(item),
             Out::Read(item, path) => self.outputs.keep(item, path),
+            Out::CloseAgent(instance, force) => self.terminals.close_agent(instance, force),
             Out::EndShell(thread) => {
                 let terminals = self.terminals.clone();
                 self.blocking(move || {

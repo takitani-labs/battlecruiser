@@ -86,13 +86,17 @@ You can ask the agent in one thread to [message another agent](#messaging-other-
 
 A panel beside the thread shows its subagents (Ctrl+Shift+S), the commands that they or the agent left running, with what they print (Ctrl+Shift+B), the worktrees of its repository and who works in each (Ctrl+Shift+J), a terminal (Ctrl+Shift+T), the changes in its folder (Ctrl+Shift+D) and its pictures: the ones that its agents looked at and the ones that you sent (Ctrl+Shift+G). Click a text file in the conversation to read it in the File tab (Ctrl+Shift+F). It formats Markdown and shows other text as code with line numbers. A link like `src/main.rs:12-20` takes you to the marked lines. Follow a link in a document and use Back to return to it.
 
-Choose Native, Terminal or Split above the conversation. In a new thread, choose an account first. Native is the default. Terminal opens the agent's interactive CLI in the conversation area. Split puts that same terminal beside the conversation and follows the records the agent saves. Your Native draft stays in Battlecruiser. Ctrl+Shift+T opens a separate shell.
+Choose Native, Terminal, Split or Hybrid above the conversation. In a new thread, choose an account first. Native is the default. Terminal opens the agent's interactive CLI in the conversation area. Split puts that same terminal beside the conversation and follows the records the agent saves. In Claude Code, Shift+Enter inserts a line break and Enter sends the message. Ctrl+Shift+T opens a separate shell.
+
+Hybrid gives the formatted conversation the full width of the window. Write in the field at the bottom and press Enter to send the text to the same CLI. Shift+Enter adds a line. Choose Menus and permissions to open Terminal, then Hybrid to return. Hybrid shares the Native draft. Use Native for attachments. If the CLI has no support for multiline paste, the draft stays in the field.
+
+Close the tab to stop the CLI and keep the conversation. If the agent may still be working or the terminal has unsent input, Battlecruiser asks before stopping it.
 
 Click Native to close the interactive CLI and continue the same saved session in the composer. If the agent is working or has yet to save a message, the terminal stays open. Wait for it to finish and click Native again. If Battlecruiser cannot tell whether the prompt is empty, check the terminal before confirming. Gemini can add tool calls after it saves an answer, so Battlecruiser asks you to confirm that it has finished. You can also exit the CLI yourself.
 
 Other windows and phones cannot send Native messages or answer approvals while the terminal owns the thread. Keep the same session in the CLI. Use Continue to open a different one. If a session still needs a copy, continue in Native first. On Windows, Battlecruiser cannot verify terminal sessions for Codex, Muse or Antigravity. For those agents, exit the CLI yourself and use Continue to find a saved session.
 
-Opening Terminal or Split trusts the selected project by default. Only open projects whose code you trust. Claude Code remembers trust for the repository in the selected account, including when you open a linked worktree. If Battlecruiser cannot safely update that entry, Claude can still ask. Project trust leaves the selected permission mode in place.
+Opening Terminal, Split or Hybrid trusts the selected project by default. Only open projects whose code you trust. Claude Code remembers trust for the repository in the selected account, including when you open a linked worktree. If Battlecruiser cannot safely update that entry, Claude can still ask. Project trust leaves the selected permission mode in place.
 
 A picture that you paste into a message leaves a mark like `[Image #1]` where the caret was, so that the words around it can refer to it.
 

@@ -210,6 +210,7 @@ pub enum Out {
     Read(ItemId, String),
     /// With what runs in it.
     EndShell(ThreadId),
+    CloseAgent(RequestId, bool),
     Terminal(bool),
     /// Opens the way in for phones, or closes it with everything that came through.
     Phones(bool),
@@ -248,6 +249,7 @@ pub enum Out {
 #[derive(Clone, Default)]
 struct ClientState {
     watching: bool,
+    confirm_close: Option<(ThreadId, RequestId)>,
     /// The original Listen id and the call still awaiting an answer (Listen, then Hear).
     listening: Option<(u64, u64)>,
     open: HashSet<ThreadId>,
@@ -321,8 +323,9 @@ struct Run {
     turn: Option<Turn>,
     begun: bool,
     process: Process,
-    /// The session Claude switched to, which must never be imported into this thread.
+    /// The session the CLI switched to, which must never be imported into this thread.
     switched: Option<interactive::Claim>,
+    closing: Option<Token>,
     /// The current session's advertised commands, if it sent any.
     commands: Option<(AccountId, Vec<SlashCommand>)>,
     /// Until a message carrying these words is read, only the first waiting message goes out.

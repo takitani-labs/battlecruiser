@@ -621,3 +621,134 @@ exec sleep 60
     );
     home.stop(true);
 }
+
+#[test]
+fn shift_enter_is_a_newline_in_claude_and_close_confirms_unsaved_input() {
+    use bc_proto::terminal::{Input, Key, Mods};
+    let script = r#"#!/bin/sh
+set -eu
+stty raw -echo
+touch "$HOME/ready"
+head -c4 > "$HOME/typed"
+exec sleep 60
+"#;
+    let (mut home, mut w) = setup(script, false);
+    until(WAIT, || home.path("ready").exists().then_some(()));
+    let instance = w.open(T).live.interactive.unwrap().instance;
+    let terminal = |call| Call::AgentTerminal { instance, call };
+    let enter = |shift| Input::Key {
+        key: Key::Enter,
+        mods: Mods {
+            shift,
+            ..Default::default()
+        },
+    };
+    let close = |stop| Call::CloseThread { thread: T, stop };
+    w.call(terminal(Pty::Show(SIZE)));
+    for message in ["first\nsecond", "x\x1b[201~", "x\ry"] {
+        assert_eq!(
+            w.result(terminal(Pty::Submit(message.into())))
+                .unwrap_err()
+                .code,
+            ErrorCode::Busy
+        );
+    }
+    w.call(terminal(Pty::Input(Input::Text("a".into()))));
+    w.call(terminal(Pty::Input(enter(true))));
+    assert_eq!(
+        w.result(terminal(Pty::Submit("oops".into())))
+            .unwrap_err()
+            .code,
+        ErrorCode::Busy
+    );
+    assert_eq!(w.result(close(false)).unwrap_err().code, ErrorCode::Busy);
+    for key in [Input::Text("b".into()), enter(false)] {
+        w.call(terminal(Pty::Input(key)));
+    }
+    until(WAIT, || {
+        (fs::read(home.path("typed")).ok()?.len() == 4).then_some(())
+    });
+    assert_eq!(home.read("typed"), "a\nb\r");
+    assert_eq!(w.result(close(false)).unwrap_err().code, ErrorCode::Busy);
+    assert_eq!(w.call(close(true)), Reply::Done);
+    assert_eq!(
+        w.result(terminal(Pty::Show(SIZE))).unwrap_err().code,
+        ErrorCode::Gone
+    );
+    assert_eq!(w.call(Call::ReopenThread { thread: T }), Reply::Done);
+    assert!(w.open(T).live.interactive.is_none());
+    home.stop(true);
+}
+
+#[test]
+fn closing_an_active_terminal_waits_for_confirmation_and_keeps_saved_messages() {
+    let (mut home, mut w) = setup(STAND_IN, false);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| !t.page.items.is_empty());
+    let close = |stop| Call::CloseThread { thread: T, stop };
+    assert_eq!(w.result(close(false)).unwrap_err().code, ErrorCode::Busy);
+    assert!(w.open(T).live.interactive.is_some());
+    assert_eq!(w.call(close(true)), Reply::Done);
+    assert_eq!(w.call(Call::ReopenThread { thread: T }), Reply::Done);
+    let t = w.open(T);
+    assert_eq!(users(&t), ["first"]);
+    assert!(t.live.interactive.is_none());
+    assert!(t.page.turns[0].end.is_some());
+    home.stop(true);
+}
+
+#[test]
+fn hybrid_submits_one_multiline_message_and_an_idle_background_tab_closes_and_resumes() {
+    let script = r#"
+while [ "$1" != --resume ]; do shift; done
+stty raw -echo
+printf '\033[?2004hready'
+head -c16 > "$HOME/typed"
+cat >> "$dir/$2.jsonl" <<'END'
+{"type":"user","message":{"content":"a\nb"}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"saved reply"}],"stop_reason":"end_turn"}}
+{"type":"system","subtype":"turn_duration"}
+END
+exec sleep 60
+"#;
+    let (mut home, mut w) = native_then_pty(script);
+    w.call(interact(Place::Thread(T)));
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| t.live.interactive.is_some_and(|o| o.ready));
+    let instance = t.live.interactive.unwrap().instance;
+    let terminal = |call| Call::AgentTerminal { instance, call };
+    let submit = || terminal(Pty::Submit("a\nb".into()));
+    assert_eq!(w.result(submit()).unwrap_err().code, ErrorCode::Gone);
+    until(WAIT, || {
+        format!("{:?}", w.call(terminal(Pty::Show(SIZE))))
+            .contains("ready")
+            .then_some(())
+    });
+    assert_eq!(w.call(submit()), Reply::Done);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| {
+        t.page.turns.get(1).is_some_and(|turn| turn.end.is_some())
+    });
+    assert_eq!(home.read("typed"), "\x1b[200~a\nb\x1b[201~\r");
+    assert_eq!(users(&t), ["m1", "a\nb"]);
+    w.call(terminal(Pty::Close));
+    assert_eq!(
+        home.window().call(Call::CloseThread {
+            thread: T,
+            stop: false
+        }),
+        Reply::Done
+    );
+    assert_eq!(w.call(Call::ReopenThread { thread: T }), Reply::Done);
+    assert!(w.open(T).live.interactive.is_none());
+    w.call(send(2, 1));
+    assert_eq!(users(&w.ended()), ["m1", "a\nb", "m2"]);
+    assert!(
+        home.read("native-args")
+            .lines()
+            .last()
+            .unwrap()
+            .contains(&format!("--resume {NATIVE_ID} "))
+    );
+    home.stop(true);
+}

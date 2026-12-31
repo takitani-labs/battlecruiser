@@ -189,12 +189,8 @@ impl Core {
                         r.row.title = title;
                         db::set_manual_title(&c.db, id)?;
                     }
-                    Call::CloseThread { .. } if r.live.interactive.is_some() => {
-                        // Busy offers to force the thread closed. Only the person can exit the agent.
-                        result = Some(Err(CallError {
-                            code: ErrorCode::Denied,
-                            ..interactive::occupied()
-                        }));
+                    Call::CloseThread { stop, .. } if r.live.interactive.is_some() => {
+                        result = r.close_agent(c, token, stop)?;
                     }
                     Call::CloseThread { stop, .. } => match r.still_runs(c) {
                         Some(what) if !stop => {

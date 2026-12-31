@@ -89,7 +89,8 @@ pub enum Setting {
 
 #[derive(Default)]
 struct Local {
-    split: bool,
+    view: interactive::AgentView,
+    submitting: bool,
     opening_terminal: bool,
     returning: Option<RequestId>,
     terminal_error: Option<(String, bool)>,
@@ -251,7 +252,9 @@ impl Pane {
                     this.awaiting = false;
                     let text = field.read(cx).text().clone();
                     this.before_edit(place, &text, cx);
-                    this.type_command(&text, cx);
+                    if !this.read_only(cx) {
+                        this.type_command(&text, cx);
+                    }
                     this.edit(place, text, window, cx);
                 }
             }),
@@ -589,7 +592,7 @@ impl Pane {
             }
             if local.draft.dirty {
                 self.sync_draft(place, cx);
-            } else if !translates {
+            } else if !translates && !local.submitting {
                 local.draft.discard_if_clean();
             }
         }
@@ -750,7 +753,9 @@ impl Pane {
             return;
         }
         self.menu = None;
-        if let Some(terminal) = &self.terminal {
+        if let Some(terminal) = &self.terminal
+            && !self.hybrid(cx)
+        {
             return terminal.focus_handle(cx).focus(window, cx);
         }
         window.focus(&self.field.focus_handle(cx), cx);

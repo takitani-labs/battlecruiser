@@ -26,6 +26,8 @@ pub enum Call {
     Lines { from: u64, to: u64 },
     /// `Done`, or `Busy` when the program does not read what it was sent before.
     Input(Input),
+    /// `Done`. One message from the Hybrid composer, in an attached agent terminal only.
+    Submit(String),
     /// `Done`. For all clients.
     Resize(Size),
     /// `Done`. For programs that ask, as some choose their own by them. The last client that says it counts.
@@ -41,6 +43,11 @@ pub struct Size {
     pub columns: u16,
     pub rows: u16,
 }
+
+pub const AGENT_SIZE: Size = Size {
+    columns: 100,
+    rows: 30,
+};
 
 /// Red, green and blue of what a program gives no colour.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]

@@ -6,6 +6,7 @@ use crate::core::{
     interactive::{Claim, News, busy},
 };
 use crate::handover::Fd;
+use alacritty_terminal::term::TermMode;
 use bc_engine::{Event, Launch};
 use bc_engine_claude::Claude;
 use bc_engine_codex::Codex;
@@ -191,6 +192,36 @@ impl InputState {
 }
 
 impl Follow {
+    fn submit(&mut self, text: String, mode: TermMode) -> Result<Vec<u8>, CallError> {
+        if self.detached || self.switching || self.keys.draft {
+            return Err(busy(
+                "Check the prompt in Terminal before sending a message.",
+            ));
+        }
+        if text.trim().is_empty()
+            || text.len() > MAX_UNREAD
+            || text
+                .chars()
+                .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+        {
+            return Err(busy("Send plain text up to 1 MB at a time."));
+        }
+        if !mode.contains(TermMode::BRACKETED_PASTE) && text.contains(['\n', '\t']) {
+            return Err(busy(
+                "Open Terminal to check the prompt. The agent has not enabled multiline paste.",
+            ));
+        }
+        let paste = KeyInput::Paste(text);
+        self.keys.typed(&paste);
+        self.keys.typed(&KeyInput::Key {
+            key: Key::Enter,
+            mods: Default::default(),
+        });
+        let mut bytes = keys::bytes(paste, mode);
+        bytes.push(b'\r');
+        Ok(bytes)
+    }
+
     // A detached terminal can move on to yet another running session.
     fn session_change(&mut self, terminals: &Terminals, pid: i32) -> Option<News> {
         let other = match &self.journal {
@@ -272,7 +303,7 @@ impl Follow {
         terminals: &Terminals,
         id: ThreadId,
         pid: i32,
-        client: Client,
+        client: Option<Client>,
     ) -> Result<(), CallError> {
         self.read(terminals, id, pid, false).await;
         if self.switching || self.detached {
@@ -311,7 +342,9 @@ impl Follow {
         }
         let confirm =
             matches!(&self.journal, Journal::Acp(journal) if journal.needs_confirmation());
-        if (self.keys.uncertain || confirm) && self.keys.warned.replace(client) != Some(client) {
+        if (self.keys.uncertain || confirm)
+            && (client.is_none() || std::mem::replace(&mut self.keys.warned, client) != client)
+        {
             if confirm {
                 return Err(busy(
                     "Gemini may still be working. Check the terminal and select Native again only if Gemini has finished and the prompt is empty.",
@@ -325,9 +358,14 @@ impl Follow {
     }
 }
 
+enum Departure {
+    Native(Caller),
+    Close(bool),
+}
+
 struct Session {
     agent: Option<Box<Follow>>,
-    returning: Option<Caller>,
+    returning: Option<Departure>,
     failure: Option<String>,
     pty: Pty,
     emulator: Emulator,
@@ -518,11 +556,12 @@ pub fn run(
         session.end();
         runtime.block_on(shell.end(pty));
         // An unused CLI may not have created a session. Manual exits still check for a missing log.
-        if returning.is_none() || !follow.fresh {
+        if returning.is_none() || !follow.fresh || matches!(returning, Some(Departure::Close(true)))
+        {
             runtime.block_on(follow.read(terminals, id, pid, true));
         }
         terminals.lock().agents.remove(&follow.instance);
-        if let Some(caller) = returning {
+        if let Some(Departure::Native(caller)) = returning {
             news(follow.instance, News::Returned);
             if follow.detached {
                 return caller.reply(Err(busy("The terminal closed before the last records could be read. Check the saved conversation.")));
@@ -565,29 +604,45 @@ impl Session {
         let mut buf = vec![0; READ];
         let mut poll = Instant::now() + LOOK;
         while !self.ended {
-            if let Some(caller) = self.returning.take() {
-                let result = if !self.viewers.iter().any(|v| v.client == caller.client()) {
-                    Err(error(ErrorCode::Gone))
-                } else if !self.input.is_empty() {
-                    Err(busy(
-                        "The terminal is still receiving input. Try Native again in a moment.",
-                    ))
-                } else if let Some(agent) = &mut self.agent {
-                    agent
-                        .can_return(terminals, id, shell.process.id(), caller.client())
-                        .await
-                } else {
-                    Err(error(ErrorCode::Denied))
+            if let Some(departure) = self.returning.take() {
+                let client = match &departure {
+                    Departure::Native(caller) => Some(caller.client()),
+                    Departure::Close(false) => None,
+                    Departure::Close(true) => {
+                        self.returning = Some(departure);
+                        break;
+                    }
                 };
-                if let Err(why) = result {
-                    caller.reply(Err(why));
+                let result =
+                    if client.is_some_and(|id| !self.viewers.iter().any(|v| v.client == id)) {
+                        Err(error(ErrorCode::Gone))
+                    } else if !self.input.is_empty() {
+                        Err(busy(
+                            "The terminal is still receiving input. Try Native again in a moment.",
+                        ))
+                    } else if let Some(agent) = &mut self.agent {
+                        agent
+                            .can_return(terminals, id, shell.process.id(), client)
+                            .await
+                    } else {
+                        Err(error(ErrorCode::Denied))
+                    };
+                let why = if let Err(why) = result {
+                    why
                 } else if !commands.is_empty() {
-                    caller.reply(Err(busy(
-                        "The terminal received another request. Try Native again.",
-                    )));
+                    busy("The terminal received another request. Try Native again.")
                 } else {
-                    self.returning = Some(caller);
+                    self.returning = Some(departure);
                     break;
+                };
+                match departure {
+                    Departure::Native(caller) => caller.reply(Err(why)),
+                    Departure::Close(_) => {
+                        if let Some(follow) = &self.agent {
+                            let check = Input::Interactive(id, follow.instance, News::ConfirmClose);
+                            let _ = hub.send(check.into()).await;
+                        }
+                    }
                 }
             }
             self.publish();
@@ -731,7 +786,11 @@ impl Session {
         let (caller, call) = match command {
             Command::Call(caller, call) => (caller, call),
             Command::Native(caller) => {
-                self.returning = Some(caller);
+                self.returning = Some(Departure::Native(caller));
+                return;
+            }
+            Command::CloseAgent(force) => {
+                self.returning = Some(Departure::Close(force));
                 return;
             }
             Command::Leave(client) => return self.close(client),
@@ -776,15 +835,39 @@ impl Session {
                 return;
             }
             Call::Lines { from, to } => Reply::Lines(self.emulator.lines(from, to)),
-            Call::Input(_) if self.input.len() >= MAX_UNREAD => {
+            Call::Input(_) | Call::Submit(_) if self.input.len() >= MAX_UNREAD => {
                 return caller.reply(Err(error(ErrorCode::Busy)));
+            }
+            Call::Submit(text) => {
+                let Some(agent) = &mut self.agent else {
+                    return caller.reply(Err(error(ErrorCode::Denied)));
+                };
+                match agent.submit(text, self.emulator.mode()) {
+                    Ok(bytes) => {
+                        self.used = true;
+                        self.input.extend(bytes);
+                        Reply::Done
+                    }
+                    Err(why) => return caller.reply(Err(why)),
+                }
             }
             Call::Input(input) => {
                 self.look_soon();
+                // Claude accepts Ctrl+J as a newline even without extended keyboard support.
+                let newline = matches!(&input, KeyInput::Key { key: Key::Enter, mods }
+                    if mods.shift && !mods.ctrl && !mods.alt)
+                    && self
+                        .agent
+                        .as_ref()
+                        .is_some_and(|a| matches!(a.journal, Journal::Claude(_)));
                 if let Some(agent) = &mut self.agent {
                     agent.keys.typed(&input);
                 }
-                let bytes = keys::bytes(input, self.emulator.mode());
+                let bytes = if newline {
+                    vec![b'\n']
+                } else {
+                    keys::bytes(input, self.emulator.mode())
+                };
                 self.used |= !bytes.is_empty();
                 self.input.extend(bytes);
                 Reply::Done

@@ -458,6 +458,7 @@ pub fn call(
             shell.input(input);
             Ok(Reply::Done)
         }
+        Call::Submit(_) => Err(error(ErrorCode::Denied, "This terminal runs a shell.")),
         Call::Resize(size) => {
             shell.size = size;
             Ok(Reply::Done)

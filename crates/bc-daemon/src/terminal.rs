@@ -111,6 +111,7 @@ type Commands = UnboundedReceiver<Command>;
 enum Command {
     Call(Caller, Call),
     Native(Caller),
+    CloseAgent(bool),
     /// The client is gone.
     Leave(Client),
     End,
@@ -274,10 +275,7 @@ impl Terminals {
             return Err(error(ErrorCode::Stopping));
         }
         let cwd = bc_engine::system::native(&start.cwd);
-        let size = Size {
-            columns: 100,
-            rows: 30,
-        };
+        let size = bc_proto::terminal::AGENT_SIZE;
         let (pty, inside) = shell::open(size).map_err(session::failed)?;
         let begin = Begin::Agent(inside, size, instance, Box::new(start));
         self.run(&mut inner, id, &cwd, pty, begin)
@@ -287,6 +285,12 @@ impl Terminals {
     pub fn return_to_native(&self, caller: Caller, instance: RequestId) {
         if let Some((_, tell)) = self.lock().agents.get(&instance) {
             let _ = tell.send(Command::Native(caller));
+        }
+    }
+
+    pub fn close_agent(&self, instance: RequestId, force: bool) {
+        if let Some((_, tell)) = self.lock().agents.get(&instance) {
+            let _ = tell.send(Command::CloseAgent(force));
         }
     }
 
@@ -425,7 +429,8 @@ impl Terminals {
                 Command::Call(caller, call) => inner.tell(caller, thread, call),
                 Command::Leave(client) => inner.leave(client),
                 Command::End => inner.end(&[thread]),
-                Command::Stop | Command::HandOver | Command::Native(_) => {}
+                Command::Stop | Command::HandOver | Command::Native(_) | Command::CloseAgent(_) => {
+                }
             }
         }
     }
@@ -450,30 +455,25 @@ impl Terminals {
         }
     }
 
-    /// The threads whose shell runs something.
-    pub fn busy(&self) -> HashSet<ThreadId> {
+    /// The threads whose separate shell runs something. The core tracks interactive agents.
+    pub fn busy_shells(&self) -> HashSet<ThreadId> {
         let is_up = |terminal: &Terminal| matches!(terminal, Terminal::Up { .. });
-        let inner = self.lock();
-        let interactive = |inner: &Inner| {
-            inner
-                .agents
-                .values()
-                .map(|(id, _)| *id)
-                .collect::<HashSet<_>>()
-        };
-        if !inner.all.values().any(is_up) {
-            return interactive(&inner);
+        if !self.lock().all.values().any(is_up) {
+            return HashSet::new();
         }
-        drop(inner);
         let connected = shell::connected();
         let inner = self.lock();
         let busy = inner.all.iter().filter(|(_, terminal)| match terminal {
             Terminal::Up { pty, .. } => shell::is_busy(pty, &connected),
             Terminal::Ended(_) => false,
         });
-        let mut threads = interactive(&inner);
-        threads.extend(busy.map(|(thread, _)| *thread));
-        threads
+        busy.map(|(thread, _)| *thread).collect()
+    }
+
+    fn busy(&self) -> HashSet<ThreadId> {
+        let mut busy = self.busy_shells();
+        busy.extend(self.lock().agents.values().map(|(thread, _)| *thread));
+        busy
     }
 
     /// Ends all of them. No new one starts.

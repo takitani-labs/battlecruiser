@@ -349,3 +349,79 @@ fn native_asks_for_the_same_terminal_and_a_busy_answer_keeps_it_open(cx: &mut Te
         );
     }
 }
+
+#[gpui::test]
+fn hybrid_keeps_one_terminal_and_sends_only_on_enter(cx: &mut TestAppContext) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.click("Hybrid");
+    let (id, call) = ui.next();
+    assert!(matches!(
+        call,
+        Call::Interact {
+            place: Place::Thread(ONE),
+            ..
+        }
+    ));
+    ui.reply(id, Ok(Reply::Thread(ONE)));
+    let live = terminal_live();
+    let instance = live.interactive.unwrap().instance;
+    ui.live(live.clone());
+    let terminal = ui.update(|pane, _, _| pane.terminal.clone().unwrap());
+    assert!(ui.cx.debug_bounds("transcript").is_some());
+    assert!(ui.cx.debug_bounds("screen").is_none());
+    assert!(ui.cx.debug_bounds("hybrid field").is_some());
+    assert!(ui.update(|p, w, cx| p.field.focus_handle(cx).is_focused(w)));
+    let mut attached = 0;
+    let mut submit = |ui: &mut Ui<'_>| loop {
+        let (id, call) = ui.next();
+        match call {
+            Call::AgentTerminal {
+                instance: key,
+                call,
+            } => {
+                assert_eq!(key, instance);
+                match call {
+                    Pty::Submit(text) => {
+                        assert_eq!(text, "a\nb");
+                        return id;
+                    }
+                    Pty::Show(_) => attached += 1,
+                    Pty::Input(bc_proto::terminal::Input::Focus(_))
+                    | Pty::Colors(_)
+                    | Pty::Resize(_) => {}
+                    other => panic!("{other:?}"),
+                }
+            }
+            Call::SaveDraft { .. } => {}
+            other => panic!("{other:?}"),
+        }
+    };
+    ui.keys("a shift-enter b");
+    assert_eq!(ui.text(), "a\nb");
+    let mut busy = live.clone();
+    busy.activity = bc_proto::Activity::Working;
+    ui.live(busy);
+    ui.keys("enter");
+    assert!(!ui.update(|p, _, _| p.current().unwrap().submitting));
+    ui.live(live);
+    ui.keys("enter");
+    let id = submit(&mut ui);
+    ui.error(id, ErrorCode::Busy);
+    assert_eq!(ui.text(), "a\nb");
+    ui.click("menus and permissions");
+    assert!(ui.cx.debug_bounds("screen").is_some());
+    assert!(ui.update(|_, w, cx| terminal.focus_handle(cx).is_focused(w)));
+    ui.click("Split");
+    ui.click("Hybrid");
+    assert_eq!(ui.update(|p, _, _| p.terminal.clone()), Some(terminal));
+    assert_eq!(ui.text(), "a\nb");
+    ui.click("hybrid send");
+    let id = submit(&mut ui);
+    ui.reply(id, Ok(Reply::Done));
+    assert_eq!(ui.text(), "");
+    assert_eq!(attached, 1);
+    ui.keys("x");
+    ui.live(Live::default());
+    assert_eq!(ui.text(), "x");
+    assert!(ui.cx.debug_bounds("composer").is_some());
+}

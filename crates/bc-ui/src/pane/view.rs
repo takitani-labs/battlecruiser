@@ -1,5 +1,6 @@
 use super::{
     Local, Pane, Setting, Showing,
+    interactive::AgentView,
     message::composing,
     now,
     settings::{Efforts, effort_label, efforts, limit, mode, model_label},
@@ -542,7 +543,37 @@ impl Render for Pane {
                 let rail = self.transcript.read(cx).rail_overlay();
                 let pane = pane.children(self.views(cx));
                 if let Some(owner) = self.owner(cx) {
-                    let split = self.current().is_some_and(|local| local.split);
+                    let split = self
+                        .current()
+                        .is_some_and(|local| local.view == AgentView::Split);
+                    let why = self
+                        .current()
+                        .and_then(|l| l.terminal_error.as_ref())
+                        .map(|(text, _)| text.clone());
+                    let status = if owner.detached {
+                        Some("Transcript paused. Exit the agent in its terminal to resume the original saved session.".to_owned())
+                    } else {
+                        why
+                    };
+                    let pane = pane.when_some(status, |d, text| {
+                        d.child(
+                            div()
+                                .px(px(12.))
+                                .t12()
+                                .text_color(cx.palette().fault)
+                                .debug_selector(|| "transcript status".into())
+                                .child(text),
+                        )
+                    });
+                    if self.hybrid(cx) {
+                        return pane
+                            .child(
+                                area.debug_selector(|| "transcript".into())
+                                    .child(transcript)
+                                    .child(rail),
+                            )
+                            .child(self.hybrid_deck(window, cx));
+                    }
                     let history = div()
                         .relative()
                         .flex_1()
@@ -558,31 +589,11 @@ impl Render for Pane {
                         .overflow_hidden()
                         .when(split, |d| d.border_l_1().border_color(cx.palette().line))
                         .children(self.terminal.clone());
-                    let why = self
-                        .current()
-                        .and_then(|l| l.terminal_error.as_ref())
-                        .map(|(text, _)| text.clone());
-                    let status = if owner.detached {
-                        Some("Transcript paused. Exit the agent in its terminal to resume the original saved session.".to_owned())
-                    } else {
-                        why
-                    };
-                    return pane
-                        .when_some(status, |d, text| {
-                            d.child(
-                                div()
-                                    .px(px(12.))
-                                    .t12()
-                                    .text_color(cx.palette().fault)
-                                    .debug_selector(|| "transcript status".into())
-                                    .child(text),
-                            )
-                        })
-                        .child(
-                            area.flex()
-                                .when(split, |d| d.child(history))
-                                .child(terminal),
-                        );
+                    return pane.child(
+                        area.flex()
+                            .when(split, |d| d.child(history))
+                            .child(terminal),
+                    );
                 }
                 pane.child(
                     area.debug_selector(|| "transcript".into())

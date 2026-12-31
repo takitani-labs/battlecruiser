@@ -88,7 +88,12 @@ fn a_handoff_excludes_all_senders_even_while_native_is_retiring() {
         assert_eq!(c.err(call), ErrorCode::Busy);
     }
     for stop in [false, true] {
-        assert_eq!(c.err(close(stop)), ErrorCode::Denied);
+        assert_eq!(
+            reply(c.apply(Input::Call(Token(2, 10), close(stop))), 10)
+                .unwrap_err()
+                .code,
+            ErrorCode::Denied
+        );
         assert_eq!(
             c.err(Call::Switch {
                 feature: Feature::Terminal,
@@ -118,6 +123,54 @@ fn a_handoff_excludes_all_senders_even_while_native_is_retiring() {
             .count(),
         1
     );
+}
+
+#[test]
+fn closing_before_the_terminal_starts_checks_the_shell_and_cancels_the_launch() {
+    let mut c = claude();
+    c.ok(start());
+    c.ev(begin());
+    c.ev(Event::Read(req(1)));
+    c.ev(Event::Session(req(123).to_string()));
+    c.ev(end());
+    c.ok(interact(Place::Thread(T)));
+    assert!(!c.active[&T].live.interactive.unwrap().ready);
+    c.shells.insert(T);
+    assert_eq!(c.err(close(false)), ErrorCode::Busy);
+    c.ok(close(true));
+    let out = c.apply(Input::Exit(T, crashed()));
+    assert!(!out.iter().any(|o| matches!(o, Out::Interact(..))));
+    assert!(c.row().closed.is_some());
+    assert!(c.current().live.interactive.is_none());
+}
+
+#[test]
+fn stopping_a_terminal_needs_confirmation_for_this_instance_and_client() {
+    let mut c = claude();
+    c.ok(interact(Place::NewIn(P)));
+    let instance = c.active[&T].live.interactive.unwrap().instance;
+    c.apply(Input::Interactive(T, instance, News::Ready));
+    let ask =
+        |c: &mut Core, client, stop, force| {
+            let out = c.apply(Input::Call(Token(client, 3), close(stop)));
+            assert!(out.iter().any(
+                |o| matches!(o,Out::CloseAgent(key,forced) if *key==instance && *forced==force)
+            ));
+            assert!(c.row().closed.is_none());
+        };
+    ask(&mut c, 1, false, false);
+    let out = c.apply(Input::Interactive(T, instance, News::ConfirmClose));
+    assert_eq!(reply(out, 3).unwrap_err().code, ErrorCode::Busy);
+    c.apply(Input::Hello(2, PROTO));
+    ask(&mut c, 2, true, false);
+    c.apply(Input::Interactive(T, instance, News::ConfirmClose));
+    ask(&mut c, 1, true, true);
+    c.apply(Input::Interactive(T, req(876), News::Ended(None)));
+    assert!(c.row().closed.is_none());
+    let out = c.apply(Input::Interactive(T, instance, News::Ended(None)));
+    assert_eq!(reply(out, 3), Ok(Reply::Done));
+    assert!(c.row().closed.is_some());
+    assert!(c.current().live.interactive.is_none());
 }
 
 #[test]

@@ -503,6 +503,7 @@ fn after_its_end_a_new_one_starts() {
     a.open(SIZE);
     b.open(SIZE);
     late.open(SIZE);
+    assert_eq!(a.code(Call::Submit("message".into())), ErrorCode::Denied);
     let first = a.number("echo =$$");
     b.send(Call::Next);
     a.run("echo the last; exit");
@@ -1341,6 +1342,7 @@ fn interactive_pty_blocks_clear_even_without_a_shell() {
         .lock()
         .agents
         .insert(RequestId::new_v4(), (T, tell));
+    assert!(home.terminals.busy_shells().is_empty());
     assert_eq!(home.busy(), [T]);
     assert!(!home.terminals.clear(&[T]));
     assert!(commands.try_recv().is_err());

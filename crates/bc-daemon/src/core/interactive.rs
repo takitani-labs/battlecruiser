@@ -12,6 +12,7 @@ pub enum News {
     Switched(Option<Claim>),
     Ready,
     CanReturn(oneshot::Sender<Result<(), CallError>>),
+    ConfirmClose,
     Returned,
     Detached,
     Records(Vec<Event>),
@@ -136,6 +137,19 @@ impl Core {
                     };
                     let _ = reply.send(result);
                 }
+                News::ConfirmClose => {
+                    if let Some(token) = r.closing.take() {
+                        if let Some(client) = c.clients.get_mut(&token.0) {
+                            client.confirm_close = Some((id, instance));
+                        }
+                        let why = if r.working() {
+                            "The agent is still working in the terminal. Unsent terminal input will be lost."
+                        } else {
+                            "The terminal may have unsaved input or work in progress."
+                        };
+                        r.resolved.push((token, Err(busy(why))));
+                    }
+                }
                 News::Returned => {
                     r.live.interactive = None;
                     r.terminal_ended(c, None)?;
@@ -165,6 +179,43 @@ impl Core {
 }
 
 impl Run {
+    pub(super) fn close_agent(
+        &mut self,
+        c: &mut Core,
+        token: Token,
+        stop: bool,
+    ) -> Sql<Option<Result<Reply, CallError>>> {
+        let Some(owner) = self.live.interactive else {
+            return Ok(Some(Err(error(ErrorCode::Gone))));
+        };
+        if self.closing.is_some() || c.stopping || c.next_program.is_some() {
+            return Ok(Some(Err(error(ErrorCode::Stopping))));
+        }
+        let confirmed = c
+            .clients
+            .get_mut(&token.0)
+            .and_then(|client| client.confirm_close.take());
+        let force = stop && confirmed == Some((self.row.id, owner.instance));
+        if !force && c.shells.contains(&self.row.id) {
+            if let Some(client) = c.clients.get_mut(&token.0) {
+                client.confirm_close = Some((self.row.id, owner.instance));
+            }
+            return Ok(Some(Err(busy(
+                "A program still runs in the separate shell. Closing will also end the agent terminal.",
+            ))));
+        }
+        if self.process != Process::Interactive {
+            // The Native process is still retiring. Cancel the pending launch.
+            self.live.interactive = None;
+            self.changed();
+            self.close(c)?;
+            return Ok(Some(Ok(Reply::Done)));
+        }
+        self.closing = Some(token);
+        c.out.push(Out::CloseAgent(owner.instance, force));
+        Ok(None)
+    }
+
     pub(super) fn detach_terminal(&mut self, c: &mut Core) -> Sql<()> {
         let Some(owner) = &mut self.live.interactive else {
             return Ok(());
@@ -275,16 +326,25 @@ impl Run {
 
     pub(super) fn terminal_ended(&mut self, c: &mut Core, why: Option<String>) -> Sql<()> {
         self.process = Process::None;
-        self.release(c, Outcome::Stopped, false)?;
+        let closing = self.closing.take();
+        if closing.is_some() {
+            self.close(c)?;
+        } else {
+            self.release(c, Outcome::Stopped, false)?;
+        }
         let owner = self.live.interactive.take();
+        self.switched = None;
+        self.changed();
+        if let Some(token) = closing {
+            self.resolved.push((token, Ok(Reply::Done)));
+            return Ok(());
+        }
         let why = why.or_else(|| {
             let owner = owner?;
             (owner.ready && !owner.detached && !owner.recorded).then(|| {
                 "The agent saved no new conversation records. Native resumes the last saved session or starts fresh if there is none.".into()
             })
         });
-        self.switched = None;
-        self.changed();
         if let Some(text) = why {
             self.insert(
                 c,

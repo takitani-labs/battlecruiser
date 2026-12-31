@@ -53,6 +53,7 @@ impl Run {
             begun: false,
             process: Process::None,
             switched: None,
+            closing: None,
             commands: None,
             history: None,
             send_after_reload: false,

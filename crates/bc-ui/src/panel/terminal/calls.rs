@@ -38,14 +38,18 @@ impl Terminal {
         cx.notify();
     }
 
-    /// Once the size is known.
-    pub(super) fn connect(&mut self, cx: &mut Context<Self>) {
-        let Some((cells, start)) = self.cells.zip(self.wants) else {
+    pub(crate) fn connect(&mut self, cx: &mut Context<Self>) {
+        // Hybrid can attach before the first terminal layout.
+        let size = match self.cells {
+            Some(cells) => cells.size,
+            None if self.instance.is_some() => bc_proto::terminal::AGENT_SIZE,
+            None => return,
+        };
+        let Some(start) = self.wants.take() else {
             return;
         };
-        self.wants = None;
         let open = if start { Call::Open } else { Call::Show };
-        let mut answer = Box::pin(self.call(open(cells.size), cx));
+        let mut answer = Box::pin(self.call(open(size), cx));
         self.listening = Some(cx.spawn(async move |this, cx| {
             let mut first = true;
             let mut painted: Option<Receiver<()>> = None;
