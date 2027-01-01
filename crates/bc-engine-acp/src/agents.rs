@@ -48,6 +48,8 @@ pub(crate) struct Agent {
     /// How the name of its process begins once it runs, if not with `program`. It can lose its arguments with that.
     pub renamed: Option<&'static str>,
     pub args: &'static [&'static str],
+    pub restricted_args: &'static [&'static str],
+    pub modes: &'static [Choice],
     /// Any of these arguments gives it one thing to do, after which it ends.
     pub once: &'static [&'static str],
     pub env: &'static [(&'static str, &'static str)],
@@ -127,6 +129,10 @@ pub(crate) enum Meanwhile {
     Refuses(&'static str),
 }
 
+type Choice = (&'static str, &'static str, &'static str);
+const MANUAL: Choice = ("default", "default", "uses the agent's approval settings");
+const PLAN: Choice = ("plan", "plan", "plans before making changes");
+
 pub(crate) static ALL: [Agent; 6] = [
     Agent {
         name: "kimi",
@@ -143,6 +149,12 @@ pub(crate) static ALL: [Agent; 6] = [
         version: None,
         renamed: Some("kimi-code"),
         args: &["acp"],
+        restricted_args: &["acp"],
+        modes: &[
+            MANUAL,
+            PLAN,
+            ("yolo", "yolo", "may ask about sensitive actions"),
+        ],
         once: &["-p", "--prompt"],
         env: &[("KIMI_CODE_NO_AUTO_UPDATE", "1")],
         vendor: &["KIMI_", "MOONSHOT_"],
@@ -194,6 +206,8 @@ pub(crate) static ALL: [Agent; 6] = [
         version: None,
         renamed: None,
         args: &["agent", "--always-approve", "stdio"],
+        restricted_args: &["agent", "stdio"],
+        modes: &[MANUAL],
         once: &["-p", "--single", "--prompt-file", "--prompt-json"],
         env: &[("GROK_DISABLE_AUTOUPDATER", "1")],
         vendor: &["GROK_", "XAI_"],
@@ -244,6 +258,12 @@ pub(crate) static ALL: [Agent; 6] = [
         version: None,
         renamed: None,
         args: &["acp", "--dangerously-skip-permissions"],
+        restricted_args: &["acp"],
+        modes: &[
+            MANUAL,
+            ("accept-edits", "accept edits", "approves workspace edits"),
+            PLAN,
+        ],
         once: &["-p", "--print", "--prompt"],
         env: &[("AGY_CLI_DISABLE_AUTO_UPDATE", "true")],
         vendor: &[
@@ -302,6 +322,12 @@ pub(crate) static ALL: [Agent; 6] = [
         version: None,
         renamed: None,
         args: &["--acp", "--approval-mode", "yolo", "--skip-trust"],
+        restricted_args: &["--acp"],
+        modes: &[
+            MANUAL,
+            ("autoEdit", "auto edit", "approves workspace edits"),
+            PLAN,
+        ],
         once: &["-p", "--prompt"],
         // It opens a page to sign in on the desktop otherwise.
         env: &[("NO_BROWSER", "true")],
@@ -355,15 +381,17 @@ pub(crate) static ALL: [Agent; 6] = [
         version: None,
         renamed: None,
         args: &["acp"],
-        once: &["run"],
-        env: &[
-            // The variables of a cloud are there for more than its models, so they stay.
+        restricted_args: &["acp"],
+        modes: &[
+            ("ask", "supervised", "asks before edits and commands"),
             (
-                "OPENCODE_CONFIG_CONTENT",
-                r#"{"permission":"allow","disabled_providers":["amazon-bedrock","google-vertex","google-vertex-anthropic","azure","azure-cognitive-services"]}"#,
+                "edits",
+                "auto-accept edits",
+                "allows edits, asks before commands",
             ),
-            ("OPENCODE_DISABLE_AUTOUPDATE", "1"),
         ],
+        once: &["run"],
+        env: &[("OPENCODE_DISABLE_AUTOUPDATE", "1")],
         vendor: &["OPENCODE_"],
         keys: include_str!("opencode-keys.txt"),
         settings: &[
@@ -414,6 +442,20 @@ pub(crate) static ALL: [Agent; 6] = [
         version: Some(".local/bin/.muse-version"),
         renamed: Some("muse-bin-"),
         args: &["acp", "--disable-sandbox", "--trust-workspace"],
+        restricted_args: &["acp"],
+        modes: &[
+            ("onRequest", "on request", "asks when an action requires it"),
+            (
+                "promptUnmatched",
+                "ask unmatched",
+                "asks when no rule applies",
+            ),
+            (
+                "denyUnmatched",
+                "deny unmatched",
+                "refuses when no rule applies",
+            ),
+        ],
         once: &["exec"],
         env: &[],
         vendor: &["MUSE_", "META_"],

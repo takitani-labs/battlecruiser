@@ -50,6 +50,51 @@ pub(crate) fn hello() -> Value {
     })
 }
 
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub(crate) enum Access {
+    Supervised,
+    Edits,
+    Auto,
+}
+
+impl Access {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Supervised => "codex:supervised",
+            Self::Edits => "codex:edits",
+            Self::Auto => "codex:auto",
+        }
+    }
+
+    pub fn choice(self) -> bc_proto::ModeChoice {
+        let (name, does) = match self {
+            Self::Supervised => ("supervised", "asks before writes and untrusted commands"),
+            Self::Edits => ("auto-accept edits", "asks to go beyond the workspace"),
+            Self::Auto => ("auto", "Codex reviews requests for more access"),
+        };
+        bc_proto::ModeChoice {
+            id: self.id().into(),
+            name: name.into(),
+            does: does.into(),
+        }
+    }
+
+    pub const ALL: [Self; 3] = [Self::Supervised, Self::Edits, Self::Auto];
+
+    fn settings(self) -> (&'static str, &'static str, &'static str, &'static str) {
+        match self {
+            Self::Supervised => ("read-only", "readOnly", "untrusted", "user"),
+            Self::Edits => ("workspace-write", "workspaceWrite", "on-request", "user"),
+            Self::Auto => (
+                "workspace-write",
+                "workspaceWrite",
+                "on-request",
+                "auto_review",
+            ),
+        }
+    }
+}
+
 /// What the conversation is opened with.
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Start {
@@ -70,6 +115,8 @@ pub(crate) struct Start {
     pub ephemeral: bool,
     #[serde(default)]
     pub teleport: bool,
+    #[serde(default)]
+    pub access: Option<Access>,
     pub config: Value,
 }
 
@@ -97,6 +144,8 @@ pub(crate) struct Wire {
     // Only between the local launcher's first line and the initialize response.
     #[serde(skip)]
     relay: Option<(u16, String)>,
+    #[serde(default)]
+    restricted: bool,
     login: String,
     rpc: Rpc,
     /// Whether the conversation belongs to this account by now.
@@ -123,6 +172,7 @@ impl Wire {
     pub fn new(paths: Paths, login: String, start: Start) -> Self {
         Self {
             cwd: paths.cwd.to_string_lossy().into_owned(),
+            restricted: start.access.is_some() || start.ephemeral,
             start,
             login,
             relay: None,
@@ -162,6 +212,9 @@ impl Wire {
                 "ephemeral":true,
                 "config":self.start.config
             })
+        } else if let Some(access) = self.start.access {
+            let (sandbox, _, policy, reviewer) = access.settings();
+            json!({"cwd":self.cwd,"approvalPolicy":policy,"approvalsReviewer":reviewer,"sandbox":sandbox,"config":self.start.config})
         } else {
             // Codex runs everything without asking, except what it takes for dangerous: that it would refuse under "never",
             // and with it every question from an MCP server.
@@ -268,10 +321,27 @@ impl Wire {
                     self.not_opened(error, cx);
                     return;
                 };
-                self.items.main = id.into();
                 let mode = nonempty(&result["sandbox"]["type"]);
-                cx.events
-                    .extend(mode.map(|mode| Event::Mode(mode_in_words(mode, FULL))));
+                if let Some(access) = self.start.access {
+                    let (_, expected, policy, reviewer) = access.settings();
+                    if mode != Some(expected)
+                        || result["approvalPolicy"] != policy
+                        || result["approvalsReviewer"] != reviewer
+                    {
+                        let name = access.choice().name;
+                        let failure = Failure::Agent {
+                            message: format!(
+                                "Codex did not confirm {name}. The message was not sent."
+                            ),
+                        };
+                        self.unopened = Some(failure.clone());
+                        return self.give_up(failure, cx);
+                    }
+                } else if let Some(mode) = mode {
+                    self.restricted |= mode != FULL;
+                    cx.events.push(Event::Mode(mode_in_words(mode, FULL)));
+                }
+                self.items.main = id.into();
                 for (request, input) in std::mem::take(&mut self.waiting) {
                     self.message(id, Some(request), input, cx);
                 }
@@ -558,7 +628,9 @@ impl Protocol for Wire {
             (Some(method), None) => self.notification(method, &frame["params"], cx),
             (Some(method), Some(id)) => {
                 let params = &frame["params"];
-                self.asks.request(method, id, params, &mut self.items, cx);
+                let full = !self.restricted;
+                self.asks
+                    .request(method, id, params, full, &mut self.items, cx);
             }
             (None, Some(id)) => {
                 if let Some(id) = id.as_u64() {

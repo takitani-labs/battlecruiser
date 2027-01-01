@@ -22,6 +22,8 @@ struct Open {
 enum What {
     /// A server of the agent's that wants a yes or a no.
     Consent,
+    Approval,
+    Permissions(Value),
     Form(Vec<Field>),
     Questions(Vec<Value>),
 }
@@ -101,6 +103,7 @@ impl Asks {
         method: &str,
         id: &Value,
         params: &Value,
+        full: bool,
         items: &mut Items,
         cx: &mut Cx,
     ) {
@@ -116,7 +119,7 @@ impl Asks {
             }
             _ => None,
         };
-        if let Some(allowed) = allowed {
+        if full && let Some(allowed) = allowed {
             rpc::answer(id, allowed, cx);
             return;
         }
@@ -126,6 +129,43 @@ impl Asks {
             return;
         };
         let (what, ask) = match method {
+            "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
+                let command = method == "item/commandExecution/requestApproval";
+                let title = if command {
+                    "Run command"
+                } else {
+                    "Allow file changes"
+                };
+                let subject = if command {
+                    string(params, "command")
+                } else {
+                    string(params, "grantRoot")
+                };
+                let subject = if subject.is_empty() {
+                    params.to_string()
+                } else {
+                    subject.into()
+                };
+                (
+                    What::Approval,
+                    Ask::Approval {
+                        title: title.into(),
+                        subject,
+                        reason: string(params, "reason").into(),
+                    },
+                )
+            }
+            "item/permissions/requestApproval" if !full && params["permissions"].is_object() => {
+                let permissions = &params["permissions"];
+                (
+                    What::Permissions(permissions.clone()),
+                    Ask::Approval {
+                        title: "Grant permissions for this turn".into(),
+                        subject: permissions.to_string(),
+                        reason: string(params, "reason").into(),
+                    },
+                )
+            }
             "item/tool/requestUserInput" => {
                 let questions = list(&params["questions"]);
                 let ask = questions.iter().map(question).collect();
@@ -237,6 +277,7 @@ impl Asks {
             what,
             row,
         } = self.0.remove(ask)?;
+        let allow = answer == Answer::Allow;
         let said = match answer {
             Answer::Choices(choices) => Some(choices),
             Answer::Allow => Some(vec![]),
@@ -252,6 +293,11 @@ impl Asks {
         }
         let mut message = None;
         let result = match (what, &said) {
+            (What::Permissions(permissions), _) => {
+                let granted = if allow { permissions } else { json!({}) };
+                json!({"permissions":granted,"scope":"turn"})
+            }
+            (What::Approval, _) => json!({"decision": if allow { "accept" } else { "decline" }}),
             (What::Consent | What::Form(_), None) => json!({"action":"decline"}),
             (What::Consent, Some(_)) => json!({"action":"accept","content":{}}),
             (What::Form(fields), Some(choices)) => {

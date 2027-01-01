@@ -47,7 +47,7 @@ pub fn opened(spec: Spec) -> Box<dyn Protocol> {
 #[allow(dead_code, reason = "not every test file needs two")]
 pub fn copy(spec: &Spec) -> Spec {
     Spec {
-        mode: None,
+        mode: spec.mode.clone(),
         home: spec.home.clone(),
         cwd: spec.cwd.clone(),
         resume: spec.resume.clone(),

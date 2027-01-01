@@ -9,7 +9,7 @@ use bc_engine::{
     BriefSpec, Engine, Found, Launch, Program, Protocol, Session, Spec, clean, find_program,
     rows::Paths, sign_in, var,
 };
-use bc_proto::{Failure, Mode, Model};
+use bc_proto::{Failure, Mode, ModeChoice, Model};
 use serde_json::Value;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -46,6 +46,18 @@ impl Engine for Acp {
 
     fn mode(&self) -> Mode {
         self.0.runs_in(true)
+    }
+
+    fn modes(&self) -> Vec<ModeChoice> {
+        self.0
+            .modes
+            .iter()
+            .map(|(id, name, does)| ModeChoice {
+                id: format!("{}:{id}", self.name()),
+                name: (*name).into(),
+                does: (*does).into(),
+            })
+            .collect()
     }
 
     fn past(&self, homes: &[PathBuf]) -> Option<bc_engine::Listing> {
@@ -225,8 +237,23 @@ impl Acp {
         self.0.signed_in.iter().any(|at| holds(&home.join(at)))
     }
 
+    fn chosen_mode(&self, mode: Option<&str>) -> Result<Option<&'static str>, Failure> {
+        let agent = self.0;
+        mode.map(|id| {
+            id.split_once(':')
+                .filter(|(vendor, _)| *vendor == agent.name)
+                .and_then(|(_, mode)| agent.modes.iter().find(|(id, _, _)| *id == mode))
+                .map(|(id, _, _)| *id)
+                .ok_or_else(|| Failure::Agent {
+                    message: format!("Unknown {} permission mode.", agent.title),
+                })
+        })
+        .transpose()
+    }
+
     pub(crate) fn launch(&self, spec: &mut Spec) -> Result<Launch, Failure> {
         let agent = self.0;
+        let chosen = self.chosen_mode(spec.mode.as_deref())?;
         if let Some(account) = self.account_variable() {
             spec.env.retain(|(key, dir)| {
                 if key == account {
@@ -275,6 +302,20 @@ impl Acp {
         if let Some((name, _)) = agent.homes.filter(|_| !default) {
             env.push((name.into(), spec.home.clone().into_os_string()));
         }
+        if agent.name == "opencode" {
+            let permission = match chosen {
+                Some("edits") => {
+                    r#"{"*":"ask","read":{"*":"allow","*.env":"ask","*.env.*":"ask"},"edit":"allow"}"#
+                }
+                Some(_) => r#"{"*":"ask","read":{"*":"allow","*.env":"ask","*.env.*":"ask"}}"#,
+                None => r#""allow""#,
+            };
+            // Cloud environment variables have other uses, so leave them in place.
+            let disabled = r#"["amazon-bedrock","google-vertex","google-vertex-anthropic","azure","azure-cognitive-services"]"#;
+            let config =
+                format!(r#"{{"permission":{permission},"disabled_providers":{disabled}}}"#);
+            env.push(("OPENCODE_CONFIG_CONTENT".into(), config.into()));
+        }
         env.extend(agent.env.iter().map(|(k, v)| (k.into(), v.into())));
         Ok(Launch {
             program,
@@ -316,7 +357,12 @@ impl Acp {
                 effort => effort.map(Setting::Effort),
             }
         };
-        let mode = agent.mode.map(|mode| Setting::Mode(mode.into()));
+        let chosen = self.chosen_mode(spec.mode.as_deref())?;
+        let mode = match (agent.name, chosen) {
+            ("grok" | "opencode", Some(_)) => None,
+            (_, Some(id)) => Some(Setting::Mode(id.into())),
+            (_, None) => agent.mode.map(|mode| Setting::Mode(mode.into())),
+        };
         let settings = mode.into_iter().chain(model).chain(effort).collect();
         let copy = spec
             .resume
@@ -358,7 +404,12 @@ impl Acp {
             catalog_efforts,
         );
 
-        let mut args: Vec<OsString> = agent.args.iter().map(Into::into).collect();
+        let args = if chosen.is_some() {
+            agent.restricted_args
+        } else {
+            agent.args
+        };
+        let mut args: Vec<OsString> = args.iter().map(Into::into).collect();
         if agent.effort_config
             && let Some(effort) = spec.effort
             && let Ok(json) = serde_json::to_string(&effort)

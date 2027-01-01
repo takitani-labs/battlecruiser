@@ -219,9 +219,18 @@ impl Wire {
                 self.give_up(failure, cx);
             }
             (Step::Setting(setting), answer) => {
-                if let Setting::Mode(_) = setting {
-                    let mode = self.agent.runs_in(answer.is_ok());
-                    cx.events.push(Event::Mode(mode));
+                if let Setting::Mode(id) = &setting {
+                    if self.agent.mode == Some(id.as_str()) {
+                        cx.events
+                            .push(Event::Mode(self.agent.runs_in(answer.is_ok())));
+                    } else if let Err(error) = answer {
+                        let message = format!(
+                            "{} refused mode {id}. {}",
+                            self.agent.title,
+                            failure::message(error)
+                        );
+                        return self.give_up(Failure::Agent { message }, cx);
+                    }
                 }
                 match answer {
                     Ok(answer) => {
