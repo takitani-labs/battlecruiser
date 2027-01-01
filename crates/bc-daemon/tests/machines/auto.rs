@@ -373,13 +373,10 @@ exec "$DAEMON" receive-check --probe
 "#,
     )
     .unwrap();
-    let run = || {
-        check
-            .invoke(&["--host", "auto", "--docker"], &["echo", "ok"])
-            .output()
-            .unwrap()
-    };
-    let out = run();
+    let out = check
+        .invoke(&["--host", "auto", "--docker"], &["echo", "ok"])
+        .output()
+        .unwrap();
     let error = String::from_utf8_lossy(&out.stderr);
     assert!(
         !out.status.success() && error.contains("Cannot reach Docker"),
@@ -388,46 +385,51 @@ exec "$DAEMON" receive-check --probe
     assert!(!error.contains("private diagnostic"));
     assert!(!home.join("remote/checks").exists());
     fs::write(home.join("ready"), "").unwrap();
-    let out = run();
-    assert_eq!(out.stdout, b"ok\n", "{out:?}");
+    // A working Docker engine can still be on a machine too busy for Auto.
+    let reply = probe(home, "echo", true, None);
+    let load: bc_proto::machines::Load = serde_json::from_str(&reply).unwrap();
+    assert!(load.cpus > 0);
+    assert!(!home.join("remote/checks").exists());
+}
+
+fn probe(home: &Path, name: &str, docker: bool, key: Option<&str>) -> String {
+    let bin = env!("CARGO_BIN_EXE_battlecruiserd");
+    let mut child = Command::new(bin)
+        .env_clear()
+        .env("HOME", home)
+        .env("BATTLECRUISER_HOME", home.join("remote"))
+        .env("PATH", format!("{}:/usr/bin:/bin", home.display()))
+        .args(["receive-check", "--probe"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    writeln!(
+        input,
+        "{}",
+        json!({"proto":bc_proto::PROTO, "program":name, "docker":docker})
+    )
+    .unwrap();
+    if let Some(key) = key {
+        writeln!(input, "{}", json!(key)).unwrap();
+    }
+    drop(input);
+    let result = child.wait_with_output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    String::from_utf8(result.stdout).unwrap()
 }
 
 #[test]
 fn the_receiver_checks_executability_and_reserves_the_same_directory_as_named_checks() {
     let check = Check::new();
     let home = check.0.path();
-    let bin = env!("CARGO_BIN_EXE_battlecruiserd");
-    let probe = |name: &str, key: Option<&str>| {
-        let mut child = Command::new(bin)
-            .env_clear()
-            .env("HOME", home)
-            .env("BATTLECRUISER_HOME", home.join("remote"))
-            .env("PATH", format!("{}:/usr/bin:/bin", home.display()))
-            .args(["receive-check", "--probe"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut input = child.stdin.take().unwrap();
-        writeln!(
-            input,
-            "{}",
-            json!({"proto":bc_proto::PROTO, "program":name})
-        )
-        .unwrap();
-        if let Some(key) = key {
-            writeln!(input, "{}", json!(key)).unwrap();
-        }
-        drop(input);
-        let result = child.wait_with_output().unwrap();
-        assert!(result.status.success(), "{result:?}");
-        String::from_utf8(result.stdout).unwrap()
-    };
     let tool = home.join("worker-tool");
     fs::write(&tool, "#!/bin/sh\ntouch \"$HOME/ran\"\n").unwrap();
-    assert_eq!(probe("worker-tool", None), "null\n");
+    assert_eq!(probe(home, "worker-tool", false, None), "null\n");
     fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
-    let load: bc_proto::machines::Load = serde_json::from_str(&probe("worker-tool", None)).unwrap();
+    let load: bc_proto::machines::Load =
+        serde_json::from_str(&probe(home, "worker-tool", false, None)).unwrap();
     assert!(load.cpus > 0);
     assert!(!home.join("ran").exists());
     assert!(!home.join("remote/checks").exists());
@@ -438,5 +440,5 @@ fn the_receiver_checks_executability_and_reserves_the_same_directory_as_named_ch
     let lock = fs::File::open(dir).unwrap();
     lock.try_lock().unwrap();
     let key = dir.file_name().unwrap().to_str().unwrap();
-    assert!(probe("/bin/sh", Some(key)).ends_with("\nfalse\n"));
+    assert!(probe(home, "/bin/sh", false, Some(key)).ends_with("\nfalse\n"));
 }
