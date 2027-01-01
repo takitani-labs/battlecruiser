@@ -88,7 +88,7 @@ fn setup(cx: &mut TestAppContext, count: i64) -> (Fixture, &mut VisualTestContex
                 cx,
             );
             f.config = serde_json::from_str(
-                r#"{"hosts":[{"name":"lab","ssh":"box","projects":{"/work/café":"/there"}}]}"#,
+                r#"{"hosts":[{"name":"lab","ssh":"box","preference":"prefer","projects":{"/work/café":"/there"}}]}"#,
             )
             .unwrap();
             std::fs::write(
@@ -97,7 +97,6 @@ fn setup(cx: &mut TestAppContext, count: i64) -> (Fixture, &mut VisualTestContex
             )
             .unwrap();
             let mut machine = Machine::remote(&f.config.hosts[0]);
-            machine.preference = Preference::Prefer;
             machine.store = Some(remote.clone());
             f.machines.push(machine);
             f
@@ -590,7 +589,7 @@ fn settings_checks_load_on_demand_and_keeps_the_open_store(cx: &mut TestAppConte
     press(cx, "save machine");
     app.fleet.read_with(cx, |f, _| {
         assert_eq!(f.machines[1].store.as_ref(), Some(&app.remote));
-        assert_eq!(f.machines[1].preference, Preference::Less);
+        assert_eq!(f.config.hosts[0].preference, Preference::Less);
     });
     app.local.update(cx, |s, cx| {
         s.push(ServerMsg::Off([Feature::Machines].into()), cx)
@@ -598,6 +597,115 @@ fn settings_checks_load_on_demand_and_keeps_the_open_store(cx: &mut TestAppConte
     cx.run_until_parked();
     assert!(cx.debug_bounds("section Machines").is_none());
     assert!(cx.debug_bounds("add machine").is_none());
+}
+
+#[gpui::test]
+fn changing_weights_in_the_list_keeps_other_repositories_on_their_defaults(
+    cx: &mut TestAppContext,
+) {
+    let (app, cx) = setup(cx, 1);
+    let read = || Machines::read(app._home.path()).unwrap();
+    key(cx, "ctrl-,");
+    press(cx, "section Machines");
+    press(cx, "machine 1 preference Less");
+    press(cx, "preference Prefer");
+    assert_eq!(read().hosts[0].preference, Preference::Less);
+    press(cx, "repository preferences");
+    cx.simulate_input("café");
+    key(cx, "enter");
+    press(cx, "machine 1 preference Normal");
+    press(cx, "preference Manual");
+    let config = read();
+    assert_eq!(config.preference(1, Some("/work/café")), Preference::Normal);
+    assert_eq!(config.preference(0, Some("/work/café")), Preference::Manual);
+    assert_eq!(
+        config.preference(0, Some("/work/zebra")),
+        Preference::Prefer
+    );
+    assert_eq!(config.hosts[0].preference, Preference::Less);
+    press(cx, "global preferences");
+    press(cx, "machine 1 preference Prefer");
+    press(cx, "repository preferences");
+    cx.simulate_input("zebra");
+    key(cx, "enter");
+    assert!(cx.debug_bounds("unmapped machine 0").is_some());
+    assert!(cx.debug_bounds("machine 1 preference Prefer").is_none());
+    press(cx, "preference Less");
+    press(cx, "repository preferences");
+    cx.simulate_input("café");
+    key(cx, "enter");
+    assert_eq!(read().preference(1, Some("/work/café")), Preference::Normal);
+    press(cx, "machine 1 preference Global (Prefer)");
+    press(cx, "preference Global (Prefer)");
+    let config = read();
+    assert!(config.hosts[0].overrides.is_empty());
+    assert!(!config.local_overrides.contains_key("/work/café"));
+    assert_eq!(config.preference(0, Some("/work/zebra")), Preference::Less);
+    app.fleet.read_with(cx, |f, _| {
+        assert_eq!(f.config, config);
+        assert_eq!(f.machines[1].store.as_ref(), Some(&app.remote));
+    });
+}
+
+#[gpui::test]
+fn auto_uses_the_same_repository_when_started_from_the_other_machine(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, 1);
+    key(cx, "ctrl-,");
+    press(cx, "section Machines");
+    press(cx, "repository preferences");
+    cx.simulate_input("café");
+    key(cx, "enter");
+    press(cx, "machine 1 preference Manual");
+    key(cx, "escape");
+    app.new_thread(1, cx);
+    app.choose(None, cx);
+    assert!(app.sends[1].is_empty());
+    let id = loop {
+        if let (id, Call::MachineLoad) = next_call(&app.sends[0]) {
+            break id;
+        }
+    };
+    let load = Load {
+        cpus: 8,
+        busy: 20.,
+        available: 100,
+        total: 200,
+    };
+    app.local
+        .update(cx, |s, cx| s.reply(id, Ok(Reply::MachineLoad(load)), cx));
+    let (id, call) = next_call(&app.sends[0]);
+    assert!(matches!(call, Call::Draft { .. }));
+    app.local.update(cx, |s, cx| {
+        s.reply(id, Ok(Reply::Draft(Draft::default())), cx)
+    });
+    cx.run_until_parked();
+    app.fleet.read_with(cx, |f, _| assert_eq!(f.active, 0));
+}
+
+#[gpui::test]
+fn unmapping_the_repository_removes_its_preference(cx: &mut TestAppContext) {
+    let (app, cx) = setup(cx, 1);
+    key(cx, "ctrl-,");
+    press(cx, "section Machines");
+    press(cx, "repository preferences");
+    cx.simulate_input("café");
+    key(cx, "enter");
+    press(cx, "machine 1 preference Less");
+    press(cx, "edit machine 0");
+    press(cx, "preference Normal");
+    press(cx, "save machine");
+    let read = || Machines::read(app._home.path()).unwrap();
+    assert_eq!(read().preference(1, Some("/work/café")), Preference::Less);
+    press(cx, "edit machine 0");
+    press(cx, "unmap project 0");
+    press(cx, "save machine");
+    assert!(read().hosts[0].overrides.is_empty());
+    assert!(cx.debug_bounds("unmapped machine 0").is_some());
+    press(cx, "edit machine 0");
+    press(cx, "add mapping");
+    fill(cx, "machine input Remote path", "/mapped");
+    press(cx, "save machine");
+    assert_eq!(read().mapped(0, "/work/café", 1), Some("/mapped"));
 }
 
 #[gpui::test]
@@ -653,12 +761,27 @@ fn filters_all_machines_and_mappings_and_keeps_long_paths_editable(cx: &mut Test
     fill(cx, "machine input ", "box-300");
     assert!(cx.debug_bounds("edit machine 301").is_some());
     fill(cx, "machine input ", "desk");
+    press(cx, "repository preferences");
+    cx.simulate_input("project-399");
+    key(cx, "enter");
+    press(cx, "machine 2 preference Less");
+    let config = Machines::read(app._home.path()).unwrap();
+    assert_eq!(config.hosts[1].overrides.len(), 1);
+    assert!(
+        config.hosts[1]
+            .overrides
+            .keys()
+            .next()
+            .unwrap()
+            .ends_with("/project-399")
+    );
     press(cx, "edit machine 1");
     fill(cx, "machine input ", "project-399");
     press(cx, "unmap project 0");
     press(cx, "save machine");
     let config = Machines::read(app._home.path()).unwrap();
     assert_eq!(config.hosts[1].projects.len(), 399);
+    assert!(config.hosts[1].overrides.is_empty());
     assert!(
         !config.hosts[1]
             .projects

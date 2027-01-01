@@ -102,6 +102,60 @@ fn only_the_selected_machine_gets_files_and_arguments_and_failure_is_final() {
     }
 }
 
+fn add_worktree(home: &Path) -> std::path::PathBuf {
+    let worktree = home.join("branch");
+    assert!(
+        Command::new("git")
+            .env_clear()
+            .env("HOME", home)
+            .env("PATH", "/usr/bin:/bin")
+            .current_dir(home.join("project"))
+            .args(["worktree", "add", "-q", "--detach"])
+            .arg(&worktree)
+            .status()
+            .unwrap()
+            .success()
+    );
+    worktree.canonicalize().unwrap()
+}
+
+#[test]
+fn auto_uses_repository_preferences_for_the_main_checkout_and_its_worktrees() {
+    let check = fleet(json!([
+        {"name":"large", "preference":"prefer"},
+        {"name":"small", "preference":"manual"}
+    ]));
+    let home = check.0.path();
+    let project = home.join("project").canonicalize().unwrap();
+    let path = home.join("machines.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let key = project.to_str().unwrap();
+    config["hosts"][0]["overrides"] = json!({(key):"normal"});
+    config["hosts"][1]["overrides"] = json!({(key):"prefer"});
+    fs::write(&path, config.to_string()).unwrap();
+    let run = |root: &Path| {
+        let out = check
+            .on("auto", &["printenv", "WORKER"])
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        out.stdout
+    };
+    assert_eq!(run(&project), b"small\n");
+    let branch = add_worktree(home);
+    assert_eq!(run(&branch), b"small\n");
+    config["hosts"][0]["overrides"][key] = json!("manual");
+    config["hosts"][1]["overrides"][key] = json!("less");
+    fs::write(&path, config.to_string()).unwrap();
+    fs::remove_file(home.join("large.probe")).unwrap();
+    assert_eq!(run(&branch), b"small\n");
+    assert!(!home.join("large.probe").exists());
+    config["hosts"][0]["projects"][branch.to_str().unwrap()] = json!("/branch");
+    fs::write(&path, config.to_string()).unwrap();
+    assert_eq!(run(&branch), b"large\n");
+}
+
 #[test]
 fn never_falls_back_to_local_or_to_an_unmapped_host() {
     let check = fleet(
@@ -125,19 +179,7 @@ fn never_falls_back_to_local_or_to_an_unmapped_host() {
 fn a_worktree_uses_its_repository_mapping_but_sends_its_own_files() {
     let check = fleet(json!([{"name":"build"}]));
     let home = check.0.path();
-    let worktree = home.join("branch");
-    assert!(
-        Command::new("git")
-            .env_clear()
-            .env("HOME", home)
-            .env("PATH", "/usr/bin:/bin")
-            .current_dir(home.join("project"))
-            .args(["worktree", "add", "-q", "--detach"])
-            .arg(&worktree)
-            .status()
-            .unwrap()
-            .success()
-    );
+    let worktree = add_worktree(home);
     fs::create_dir(worktree.join("tools")).unwrap();
     let script = worktree.join("tools/build");
     fs::write(&script, "#!/bin/sh\ncat tracked\n").unwrap();

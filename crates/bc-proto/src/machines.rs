@@ -11,6 +11,8 @@ const MAX_BYTES: usize = 1024 * 1024;
 pub struct Machines {
     #[serde(default)]
     pub local: Preference,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub local_overrides: BTreeMap<String, Preference>,
     pub hosts: Vec<Host>,
 }
 
@@ -25,8 +27,18 @@ pub struct Host {
     pub socket: Option<String>,
     #[serde(default)]
     pub preference: Preference,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub overrides: BTreeMap<String, Preference>,
     #[serde(default)]
     pub projects: BTreeMap<String, String>,
+}
+
+impl Host {
+    pub fn auto_connect(&self) -> bool {
+        self.enabled
+            && (self.preference != Preference::Manual
+                || self.overrides.values().any(|p| *p != Preference::Manual))
+    }
 }
 
 /// Pin the SSH destination and project so editing a machine cannot silently move a thread.
@@ -88,6 +100,11 @@ impl Machines {
     }
 
     fn validate(&self) -> io::Result<()> {
+        if self.local_overrides.keys().any(|p| !p.starts_with('/')) {
+            return Err(io::Error::other(
+                "Use absolute local paths for repository preferences.",
+            ));
+        }
         let mut names = HashSet::from(["local", "auto"]);
         let mut targets = HashSet::new();
         for host in &self.hosts {
@@ -113,8 +130,31 @@ impl Machines {
                     ));
                 }
             }
+            if host
+                .overrides
+                .keys()
+                .any(|p| !host.projects.contains_key(p))
+            {
+                return Err(io::Error::other(
+                    "Map the repository before setting its preference.",
+                ));
+            }
         }
         Ok(())
+    }
+
+    pub fn preference(&self, index: usize, local: Option<&str>) -> Preference {
+        let (global, overrides) = if index == 0 {
+            (self.local, &self.local_overrides)
+        } else if let Some(host) = self.hosts.get(index - 1) {
+            (host.preference, &host.overrides)
+        } else {
+            return Preference::Manual;
+        };
+        local
+            .and_then(|path| overrides.get(path))
+            .copied()
+            .unwrap_or(global)
     }
 
     /// Index zero is the local daemon. The local path is the common key, even between two remotes.
@@ -282,6 +322,37 @@ mod tests {
         list.hosts[1]
             .projects
             .insert("/two".into(), "/".repeat(MAX_BYTES));
+        assert!(list.encode().is_err());
+    }
+
+    #[test]
+    fn preferences_inherit_by_local_path_and_require_an_existing_remote_mapping() {
+        use Preference::*;
+        let mut list: Machines = serde_json::from_str(
+            r#"{
+            "local":"less", "local_overrides":{"/one":"normal"},
+            "hosts":[{"name":"build","ssh":"box","preference":"manual",
+                "projects":{"/one":"/work/one","/two":"/work/two"},
+                "overrides":{"/one":"prefer"}}]
+        }"#,
+        )
+        .unwrap();
+        assert_eq!(list.preference(0, Some("/one")), Normal);
+        assert_eq!(list.preference(0, Some("/two")), Less);
+        let local = list.mapped(1, "/work/one", 0);
+        assert_eq!(list.preference(1, local), Prefer);
+        assert_eq!(list.preference(1, Some("/two")), Manual);
+        assert_eq!(list.preference(1, None), Manual);
+        assert!(list.hosts[0].auto_connect());
+        assert_eq!(
+            serde_json::from_slice::<Machines>(&list.encode().unwrap()).unwrap(),
+            list
+        );
+        list.hosts[0].projects.remove("/one");
+        assert!(list.encode().is_err());
+        list.hosts[0].overrides.clear();
+        assert!(!list.hosts[0].auto_connect());
+        list.local_overrides.insert("relative".into(), Less);
         assert!(list.encode().is_err());
     }
 

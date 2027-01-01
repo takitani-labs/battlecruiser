@@ -104,15 +104,15 @@ impl Connection {
     }
 }
 
-fn candidates<'a>(machines: &'a Machines, root: &Path) -> Result<Vec<&'a Host>> {
+fn candidates<'a>(machines: &'a Machines, root: &Path) -> Result<Vec<(&'a Host, Preference)>> {
     let mapped = |path: &Path| {
         machines
             .hosts
             .iter()
-            .filter(|host| {
-                host.projects
-                    .keys()
-                    .any(|project| Path::new(project) == path)
+            .enumerate()
+            .filter_map(|(i, host)| {
+                let local = host.projects.keys().find(|key| Path::new(key) == path)?;
+                Some((host, machines.preference(i + 1, Some(local))))
             })
             .collect::<Vec<_>>()
     };
@@ -121,7 +121,7 @@ fn candidates<'a>(machines: &'a Machines, root: &Path) -> Result<Vec<&'a Host>> 
         let repository = make::repository(&Git::new(), root).map_err(anyhow::Error::msg)?;
         hosts = mapped(&repository);
     }
-    hosts.retain(|h| h.enabled && h.preference != Preference::Manual);
+    hosts.retain(|(h, preference)| h.enabled && *preference != Preference::Manual);
     ensure!(
         !hosts.is_empty(),
         "No automatic destination for this project. Map it to an enabled machine in Settings > Machines and choose a preference other than Manual."
@@ -147,7 +147,11 @@ fn program(request: &Request) -> Result<Option<String>> {
     Ok(None)
 }
 
-async fn sample(host: &Host, probe: &Probe, deadline: Instant) -> Result<(f64, Connection)> {
+async fn sample(
+    (host, preference): (&Host, Preference),
+    probe: &Probe,
+    deadline: Instant,
+) -> Result<(f64, Connection)> {
     ensure!(Instant::now() < deadline, "timed out");
     let mut connection = Connection::open(host, true)?;
     let load: Option<Load> = timeout_at(deadline, connection.ask(probe, 1024))
@@ -156,24 +160,24 @@ async fn sample(host: &Host, probe: &Probe, deadline: Instant) -> Result<(f64, C
         .context("no load reading, check SSH and update battlecruiserd")?;
     let score = load
         .context("command unavailable")?
-        .score(host.preference)
+        .score(preference)
         .context("insufficient CPU or memory")?;
     Ok((score, connection))
 }
 
-async fn choose(hosts: &[&Host], request: &Request) -> Result<Connection> {
+async fn choose(hosts: &[(&Host, Preference)], request: &Request) -> Result<Connection> {
     let probe = &Probe {
         proto: request.proto,
         program: program(request)?,
     };
     let deadline = Instant::now() + PROBE_WAIT;
     let mut samples = stream::iter(hosts.iter().enumerate())
-        .map(|(index, host)| async move { (index, sample(host, probe, deadline).await) })
+        .map(|(index, &host)| async move { (index, sample(host, probe, deadline).await) })
         .buffer_unordered(16);
     let mut ready = vec![];
     let mut errors = vec![];
     while let Some((index, result)) = samples.next().await {
-        let name = &hosts[index].name;
+        let name = &hosts[index].0.name;
         match result {
             Ok((score, connection)) => ready.push((score, index, Instant::now(), connection)),
             Err(e) => errors.push(format!("{name}: {e}")),
@@ -181,7 +185,7 @@ async fn choose(hosts: &[&Host], request: &Request) -> Result<Connection> {
     }
     ready.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
     for (_, index, sampled, mut connection) in ready {
-        let name = &hosts[index].name;
+        let name = &hosts[index].0.name;
         if sampled.elapsed() >= FRESH {
             errors.push(format!("{name}: stale load reading"));
             continue;
@@ -219,7 +223,7 @@ pub fn send(args: &[OsString]) -> Result<i32> {
         .context("Run in a Git working tree")?;
     enum Target<'a> {
         Named(&'a Host),
-        Auto(Vec<&'a Host>),
+        Auto(Vec<(&'a Host, Preference)>),
     }
     let target = if *name == "auto" {
         Target::Auto(candidates(&machines, &root)?)

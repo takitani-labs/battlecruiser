@@ -23,7 +23,6 @@ const FRESH: Duration = Duration::from_secs(5);
 
 struct Machine {
     name: String,
-    preference: Preference,
     store: Option<Entity<Store>>,
     shell: Option<Entity<Shell>>,
     error: Option<String>,
@@ -36,7 +35,6 @@ impl Machine {
     fn remote(host: &Host) -> Self {
         Self {
             name: host.name.clone(),
-            preference: host.preference,
             store: None,
             shell: None,
             error: (!host.enabled).then(|| "Disabled".into()),
@@ -75,13 +73,8 @@ impl Machine {
         }
     }
 
-    fn label(&self, cx: &App) -> String {
-        let mut text = format!(
-            "{}   {}   {:?}",
-            self.name,
-            self.status(cx),
-            self.preference
-        );
+    fn label(&self, preference: Preference, cx: &App) -> String {
+        let mut text = format!("{}   {}   {preference:?}", self.name, self.status(cx));
         if let Some((at, load)) = self.load {
             if cx.background_executor().now().duration_since(at) >= FRESH {
                 text.push_str("   Last sample");
@@ -159,7 +152,6 @@ impl Fleet {
         let store = shell.read(cx).store.clone();
         let local = Machine {
             name: "local".into(),
-            preference: config.local,
             store: Some(store.clone()),
             shell: Some(shell.clone()),
             error: None,
@@ -233,7 +225,7 @@ impl Fleet {
     fn connect_enabled(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         for i in 1..self.machines.len() {
             let m = &self.machines[i];
-            if m.preference != Preference::Manual && m.store.is_none() {
+            if self.config.hosts[i - 1].auto_connect() && m.store.is_none() {
                 self.connect(i, w, cx);
             }
         }
@@ -599,10 +591,12 @@ impl Fleet {
         .into();
         let start = cx.background_executor().now();
         let (tx, rx) = smol::channel::unbounded();
+        let local = self.config.mapped(choice.from, &choice.project, 0);
         for i in 0..self.machines.len() {
+            let preference = self.config.preference(i, local);
             if to.is_none() {
                 self.machines[i].load = None;
-                if self.machines[i].preference == Preference::Manual {
+                if preference == Preference::Manual {
                     continue;
                 }
             } else if to != Some(i) {
@@ -657,7 +651,7 @@ impl Fleet {
                 })
                 .await
                 {
-                    let _ = tx.try_send((i, weak, revision, target, sample));
+                    let _ = tx.try_send((i, weak, revision, target, sample, preference));
                 }
             })
             .detach();
@@ -678,7 +672,7 @@ impl Fleet {
                 }
                 let best = checked
                     .into_iter()
-                    .filter_map(|(i, weak, revision, target, sample)| {
+                    .filter_map(|(i, weak, revision, target, sample, preference)| {
                         let machine = f.machines.get_mut(i)?;
                         let store = machine.store.as_ref()?;
                         if weak.upgrade().as_ref() != Some(store)
@@ -689,7 +683,7 @@ impl Fleet {
                         }
                         let score = if let Some(load) = sample {
                             machine.load = Some((start, load));
-                            load.score(machine.preference)?
+                            load.score(preference)?
                         } else {
                             0.
                         };
@@ -952,7 +946,12 @@ impl Render for Fleet {
 impl Fleet {
     fn machine_row(&self, i: usize, showing: Option<Showing>, cx: &Context<Self>) -> Option<Div> {
         let machine = self.machines.get(i)?;
-        let label = machine.label(cx);
+        let shell = self.shell.read(cx);
+        let local = shell
+            .current_project(cx)
+            .and_then(|id| shell.store.read(cx).project(id))
+            .and_then(|p| self.config.mapped(self.active, &p.path, 0));
+        let label = machine.label(self.config.preference(i, local), cx);
         let active = i == self.active;
         let online = i == 0 || machine.online(cx).is_some();
         let connect = !online

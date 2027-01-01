@@ -1,15 +1,16 @@
 use super::*;
+use crate::picker::{Choice as Item, Picker, PickerEvent, Symbol};
 use crate::shell::accounts::check;
 use crate::theme::CONTROL;
 use crate::widgets::{Focusable as _, field, input, waiting};
 use bc_proto::machines::check_target;
 use gpui::WeakEntity;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::Path;
 
 enum Change {
-    Local(Preference),
+    Preference(usize, Option<String>, Option<Preference>),
     Add(Host),
     Replace(usize, Host),
     Remove(usize),
@@ -47,34 +48,58 @@ impl Fleet {
             ));
         }
         let mut config = self.config.clone();
-        let mut disconnect = None;
-        match change {
-            Change::Local(p) => config.local = p,
-            Change::Add(host) => config.hosts.push(host),
-            Change::Replace(i, host) => {
-                let old = config
-                    .hosts
-                    .get_mut(i)
-                    .ok_or_else(|| io::Error::other("This machine was removed."))?;
-                if old.name != host.name
-                    || old.ssh != host.ssh
-                    || old.socket != host.socket
-                    || old.enabled != host.enabled
-                    || (old.preference != Preference::Manual
-                        && host.preference == Preference::Manual)
-                {
-                    disconnect = Some(i);
+        let removed = || io::Error::other("This machine was removed.");
+        let edited = match change {
+            Change::Preference(index, project, value) => {
+                let (global, overrides) = if index == 0 {
+                    (&mut config.local, &mut config.local_overrides)
+                } else {
+                    let host = config.hosts.get_mut(index - 1).ok_or_else(removed)?;
+                    (&mut host.preference, &mut host.overrides)
+                };
+                match (project, value) {
+                    (Some(path), Some(p)) => {
+                        overrides.insert(path, p);
+                    }
+                    (Some(path), None) => {
+                        overrides.remove(&path);
+                    }
+                    (None, Some(p)) => *global = p,
+                    (None, None) => return Ok(()),
                 }
+                index.checked_sub(1)
+            }
+            Change::Add(host) => {
+                config.hosts.push(host);
+                None
+            }
+            Change::Replace(i, mut host) => {
+                let old = config.hosts.get_mut(i).ok_or_else(removed)?;
+                host.overrides = std::mem::take(&mut old.overrides);
+                host.overrides
+                    .retain(|path, _| host.projects.contains_key(path));
                 *old = host;
+                Some(i)
             }
             Change::Remove(i) => {
                 if i >= config.hosts.len() {
-                    return Err(io::Error::other("This machine was removed."));
+                    return Err(removed());
                 }
                 config.hosts.remove(i);
-                disconnect = Some(i);
+                Some(i)
             }
-        }
+        };
+        let disconnect = edited.filter(|&i| {
+            let old = &self.config.hosts[i];
+            config.hosts.len() < self.config.hosts.len() || {
+                let host = &config.hosts[i];
+                old.name != host.name
+                    || old.ssh != host.ssh
+                    || old.socket != host.socket
+                    || old.enabled != host.enabled
+                    || (old.auto_connect() && !host.auto_connect())
+            }
+        });
         if let Some(i) = disconnect
             && let Some(shell) = &self.machines[i + 1].shell
             && !shell.read(cx).pane.read(cx).saved()
@@ -98,10 +123,6 @@ impl Fleet {
                 .push(Machine::remote(&config.hosts[self.config.hosts.len()]));
         }
         self.config = config;
-        self.machines[0].preference = self.config.local;
-        for (m, h) in self.machines[1..].iter_mut().zip(&self.config.hosts) {
-            m.preference = h.preference;
-        }
         self.note.clear();
         self.note_for = None;
         self.expanded = false;
@@ -159,6 +180,7 @@ impl Editor {
             socket,
             enabled: self.enabled,
             preference: self.preference,
+            overrides: BTreeMap::new(),
             projects: self.projects.clone(),
         };
         Ok(match self.index {
@@ -184,6 +206,8 @@ pub(in crate::shell) struct MachineSettings {
     fleet: WeakEntity<Fleet>,
     focus: FocusHandle,
     filter: Entity<InputState>,
+    repository: Option<String>,
+    picker: Option<(Entity<Picker<String>>, Subscription)>,
     editor: Option<Editor>,
     error: Option<String>,
     testing: Option<(Option<usize>, Task<()>)>,
@@ -207,6 +231,8 @@ impl MachineSettings {
             fleet,
             focus: cx.focus_handle().tab_stop(true),
             filter,
+            repository: None,
+            picker: None,
             editor: None,
             error: None,
             testing: None,
@@ -215,7 +241,9 @@ impl MachineSettings {
     }
 
     pub(in crate::shell) fn focus(&self, w: &mut Window, cx: &mut App) {
-        if let Some(edit) = &self.editor {
+        if let Some((picker, _)) = &self.picker {
+            picker.update(cx, |picker, cx| picker.focus(w, cx));
+        } else if let Some(edit) = &self.editor {
             edit.name.focus_handle(cx).focus(w, cx);
         } else {
             self.focus.focus(w, cx);
@@ -303,6 +331,10 @@ impl MachineSettings {
             })
         });
         match result {
+            Ok(()) if self.editor.is_none() => {
+                self.error = None;
+                cx.notify();
+            }
             Ok(()) => self.back(w, cx),
             Err(e) => {
                 self.error = Some(e.to_string());
@@ -440,41 +472,187 @@ fn reading(load: Load) -> String {
 }
 
 impl MachineSettings {
-    fn preference(&self, selected: Preference, cx: &Context<Self>) -> Div {
-        use Preference::*;
-        let p = cx.palette();
-        let options = [Prefer, Normal, Less, Manual]
-            .into_iter()
-            .enumerate()
-            .map(|(i, option)| {
-                let label = format!("{option:?}");
-                button(("preference", i), label.clone(), Look::Ghost, cx)
-                    .debug_selector(move || format!("preference {label}"))
-                    .when(selected == option, |d| d.bg(p.selected).text_color(p.text))
-                    .on_click(cx.listener(move |s, _, w, cx| {
-                        if let Some(edit) = &mut s.editor {
-                            edit.preference = option;
-                            cx.notify();
-                        } else {
-                            s.save(Ok(Change::Local(option)), w, cx);
-                        }
-                    }))
-            });
-        let hint = match selected {
-            Prefer => "Auto gives this machine twice the normal weight.",
-            Normal => "Auto compares available CPU and memory at normal weight.",
-            Less => "Auto gives this machine half the normal weight.",
-            Manual if self.editor.is_some() => "Connect on demand. Auto skips this machine.",
-            Manual => "Auto skips this machine. You can still choose Start here.",
+    fn choose_repository(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(fleet) = self.fleet.upgrade() else {
+            return;
         };
+        let f = fleet.read(cx);
+        let shell = f.shell.read(cx);
+        let store = shell.store.read(cx);
+        let current = self.repository.as_deref().or_else(|| {
+            shell
+                .current_project(cx)
+                .and_then(|id| store.project(id))
+                .map(|p| p.path.as_str())
+        });
+        let mut paths: BTreeMap<_, _> = store
+            .projects()
+            .map(|p| (p.path.as_str(), p.name.as_str()))
+            .collect();
+        for path in f
+            .config
+            .local_overrides
+            .keys()
+            .chain(f.config.hosts.iter().flat_map(|h| h.projects.keys()))
+        {
+            paths
+                .entry(path.as_str())
+                .or_insert_with(|| path.rsplit('/').next().unwrap_or(path));
+        }
+        if paths.is_empty() {
+            self.error = Some("Add a project or map a repository first.".into());
+            return cx.notify();
+        }
+        let custom: BTreeSet<_> = f
+            .config
+            .local_overrides
+            .keys()
+            .chain(f.config.hosts.iter().flat_map(|host| host.overrides.keys()))
+            .map(String::as_str)
+            .collect();
+        let mut choices: Vec<_> = paths
+            .into_iter()
+            .map(|(path, name)| Item {
+                value: path.to_owned(),
+                label: format!("{name}    {}", crate::format::short_path(path)).into(),
+                detail: Default::default(),
+                symbol: Symbol::Icon("bc/repo.svg"),
+                note: if custom.contains(path) { "Custom" } else { "" }.into(),
+                action: None,
+                current: self.repository.as_deref() == Some(path),
+                off: false,
+            })
+            .collect();
+        choices.sort_by_cached_key(|item| rank::fold(&item.label));
+        let at = choices
+            .iter()
+            .position(|item| Some(item.value.as_str()) == current)
+            .unwrap_or(0);
+        let picker = cx.new(|cx| {
+            Picker::new(
+                "Find a repository by name or path",
+                608.,
+                choices,
+                at,
+                w,
+                cx,
+            )
+        });
+        let sub = cx.subscribe_in(&picker, w, |s, _, event, w, cx| {
+            if let PickerEvent::Picked(path) = event {
+                s.repository = Some(path.clone());
+                s.error = None;
+            }
+            s.picker = None;
+            s.focus(w, cx);
+            cx.notify();
+        });
+        self.picker = Some((picker, sub));
+        self.focus(w, cx);
+        cx.notify();
+    }
+
+    fn scope(&self, cx: &Context<Self>) -> Div {
+        let p = cx.palette();
+        let global = self.repository.is_none();
         column()
             .child(
                 row()
-                    .flex_wrap()
                     .child(div().medium().flex_1().child("Auto preference"))
-                    .child(row().gap(px(2.)).children(options)),
+                    .child(
+                        row()
+                            .gap(px(2.))
+                            .child(
+                                button("global", "Global", Look::Ghost, cx)
+                                    .debug_selector(|| "global preferences".into())
+                                    .when(global, |b| b.bg(p.selected).text_color(p.text))
+                                    .on_click(cx.listener(|s, _, _, cx| {
+                                        s.repository = None;
+                                        s.error = None;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                button("repository", "Repository", Look::Ghost, cx)
+                                    .debug_selector(|| "repository preferences".into())
+                                    .child(icon("icons/chevron-down.svg", 14., p.text_2))
+                                    .when(!global, |b| b.bg(p.selected).text_color(p.text))
+                                    .on_click(
+                                        cx.listener(|s, _, w, cx| s.choose_repository(w, cx)),
+                                    ),
+                            ),
+                    ),
             )
-            .child(div().t12().text_color(p.text_2).child(hint))
+            .when_some(self.repository.clone(), |d, path| {
+                d.child(
+                    row().child(icon("bc/repo.svg", 15., p.text_2)).child(
+                        div()
+                            .id("repository-path")
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .medium()
+                            .debug_selector(|| "repository path".into())
+                            .child(crate::format::short_path(&path))
+                            .tooltip(move |w, cx| Tooltip::new(path.clone()).build(w, cx)),
+                    ),
+                )
+            })
+            .child(div().t12().text_color(p.text_2).child(
+                "Prefer doubles the weight. Less halves it. Manual keeps a machine out of Auto.",
+            ))
+    }
+
+    fn preference(
+        &self,
+        index: usize,
+        global: Preference,
+        custom: Option<Preference>,
+        cx: &Context<Self>,
+    ) -> Div {
+        use Preference::*;
+        let p = cx.palette();
+        let repository = self.repository.is_some() && self.editor.is_none();
+        let selected = if repository { custom } else { Some(global) };
+        let options = repository
+            .then_some(None)
+            .into_iter()
+            .chain([Prefer, Normal, Less, Manual].map(Some))
+            .enumerate()
+            .map(|(i, option)| {
+                let label =
+                    option.map_or_else(|| format!("Global ({global:?})"), |v| format!("{v:?}"));
+                button(
+                    ("preference", index * 5 + i),
+                    label.clone(),
+                    Look::Ghost,
+                    cx,
+                )
+                .debug_selector(move || {
+                    if index == 0 {
+                        format!("preference {label}")
+                    } else {
+                        format!("machine {index} preference {label}")
+                    }
+                })
+                .when(option.is_none(), |d| d.min_w(px(130.)))
+                .when(selected == option, |d| d.bg(p.selected).text_color(p.text))
+                .on_click(cx.listener(move |s, _, w, cx| {
+                    if let Some(edit) = &mut s.editor {
+                        if let Some(option) = option {
+                            edit.preference = option;
+                            cx.notify();
+                        }
+                    } else {
+                        s.save(
+                            Ok(Change::Preference(index, s.repository.clone(), option)),
+                            w,
+                            cx,
+                        );
+                    }
+                }))
+            });
+        row().gap(px(2.)).children(options)
     }
 
     fn test_button(
@@ -527,9 +705,13 @@ impl MachineSettings {
         let local = &f.machines[0];
         let form =
             column()
-                .gap(px(14.))
+                .gap(px(10.))
+                .child(self.scope(cx))
                 .child(
                     row()
+                        .border_t_1()
+                        .border_color(p.line)
+                        .pt(px(12.))
                         .child(icon("icons/cpu.svg", 17., p.text_2))
                         .child(
                             column()
@@ -537,14 +719,24 @@ impl MachineSettings {
                                 .child(div().medium().child("This computer"))
                                 .child(div().t12().text_color(p.text_2).child(
                                     local.load.map_or_else(
-                                        || "Run agents and checks locally".to_owned(),
+                                        || "Available for new threads".to_owned(),
                                         |(_, l)| format!("Last check    {}", reading(l)),
                                     ),
                                 )),
                         )
                         .child(self.test_button(Some(0), "Check load", cx)),
                 )
-                .child(self.preference(f.config.local, cx))
+                .child(
+                    self.preference(
+                        0,
+                        f.config.local,
+                        self.repository
+                            .as_ref()
+                            .and_then(|path| f.config.local_overrides.get(path))
+                            .copied(),
+                        cx,
+                    ),
+                )
                 .child(
                     row()
                         .border_t_1()
@@ -586,8 +778,7 @@ impl MachineSettings {
                             let h = f.config.hosts.get(i)?;
                             let m = f.machines.get(i + 1)?;
                             let p = cx.palette();
-                            let label =
-                                format!("{}    {}    {:?}", h.name, m.status(cx), h.preference);
+                            let label = format!("{}    {}", h.name, m.status(cx));
                             let detail = match m.load {
                                 Some((_, l)) => format!("Last check    {}", reading(l)),
                                 None => {
@@ -599,54 +790,75 @@ impl MachineSettings {
                                     format!("{}    {} mapped {noun}", h.ssh, h.projects.len())
                                 }
                             };
+                            let header = row()
+                                .child(
+                                    column()
+                                        .flex_1()
+                                        .child(
+                                            div()
+                                                .id(("label", i))
+                                                .truncate()
+                                                .medium()
+                                                .child(label.clone())
+                                                .tooltip(move |w, cx| {
+                                                    Tooltip::new(label.clone()).build(w, cx)
+                                                }),
+                                        )
+                                        .child(
+                                            div()
+                                                .id(("detail", i))
+                                                .truncate()
+                                                .t12()
+                                                .text_color(p.text_2)
+                                                .child(detail.clone())
+                                                .tooltip(move |w, cx| {
+                                                    Tooltip::new(detail.clone()).build(w, cx)
+                                                }),
+                                        ),
+                                )
+                                .when(h.enabled, |d| {
+                                    d.child(s.test_button(Some(i + 1), "Test", cx))
+                                })
+                                .child(
+                                    button(("edit", i), "Edit", Look::Ghost, cx)
+                                        .debug_selector(move || format!("edit machine {i}"))
+                                        .on_click(
+                                            cx.listener(move |s, _, w, cx| s.edit(Some(i), w, cx)),
+                                        ),
+                                );
+                            let preference = match &s.repository {
+                                Some(path) if !h.projects.contains_key(path) => row()
+                                    .h(px(32.))
+                                    .t12()
+                                    .text_color(p.text_2)
+                                    .debug_selector(move || format!("unmapped machine {i}"))
+                                    .child("No mapping for this repository. Use Edit to add one."),
+                                path => s.preference(
+                                    i + 1,
+                                    h.preference,
+                                    path.as_ref()
+                                        .and_then(|path| h.overrides.get(path))
+                                        .copied(),
+                                    cx,
+                                ),
+                            };
                             Some(
-                                row()
+                                column()
                                     .w_full()
-                                    .h(px(62.))
+                                    .h(px(102.))
+                                    .justify_center()
+                                    .gap(px(8.))
                                     .border_b_1()
                                     .border_color(p.line)
-                                    .child(
-                                        column()
-                                            .flex_1()
-                                            .child(
-                                                div()
-                                                    .id(("label", i))
-                                                    .truncate()
-                                                    .medium()
-                                                    .child(label.clone())
-                                                    .tooltip(move |w, cx| {
-                                                        Tooltip::new(label.clone()).build(w, cx)
-                                                    }),
-                                            )
-                                            .child(
-                                                div()
-                                                    .id(("detail", i))
-                                                    .truncate()
-                                                    .t12()
-                                                    .text_color(p.text_2)
-                                                    .child(detail.clone())
-                                                    .tooltip(move |w, cx| {
-                                                        Tooltip::new(detail.clone()).build(w, cx)
-                                                    }),
-                                            ),
-                                    )
-                                    .when(h.enabled, |d| {
-                                        d.child(s.test_button(Some(i + 1), "Test", cx))
-                                    })
-                                    .child(
-                                        button(("edit", i), "Edit", Look::Ghost, cx)
-                                            .debug_selector(move || format!("edit machine {i}"))
-                                            .on_click(cx.listener(move |s, _, w, cx| {
-                                                s.edit(Some(i), w, cx)
-                                            })),
-                                    ),
+                                    .child(header)
+                                    .child(preference),
                             )
                         })
                         .collect()
                 }),
             )
             .w_full()
-            .h(px(count.min(4) as f32 * 62.)),
+            .h(px(count.min(4) as f32 * 102.)),
         )
     }
 
@@ -656,10 +868,15 @@ impl MachineSettings {
             return;
         };
         let shell = fleet.read(cx).shell.read(cx);
-        let path = shell
-            .current_project(cx)
-            .and_then(|id| shell.store.read(cx).project(id))
-            .map(|p| p.path.as_str())
+        let path = self
+            .repository
+            .as_deref()
+            .or_else(|| {
+                shell
+                    .current_project(cx)
+                    .and_then(|id| shell.store.read(cx).project(id))
+                    .map(|p| p.path.as_str())
+            })
             .filter(|p| !edit.projects.contains_key(*p))
             .unwrap_or("")
             .to_owned();
@@ -860,7 +1077,12 @@ impl MachineSettings {
                 ),
             )
             .child(box_for(&edit.socket, "Remote socket (optional)", w, cx))
-            .child(self.preference(edit.preference, cx))
+            .child(
+                row()
+                    .flex_wrap()
+                    .child(div().medium().flex_1().child("Global preference"))
+                    .child(self.preference(0, edit.preference, None, cx)),
+            )
             .child(self.mappings(edit, w, cx))
             .children(self.error(cx))
             .when_some(self.sample, |d, (_, load)| {
@@ -917,6 +1139,9 @@ impl Render for MachineSettings {
         let f = fleet.read(cx);
         if !f.enabled(cx) || f.active != 0 {
             return div();
+        }
+        if let Some((picker, _)) = &self.picker {
+            return div().child(picker.clone());
         }
         match &self.editor {
             Some(edit) => self.form(edit, f, w, cx),
