@@ -36,6 +36,8 @@ Options come before ACCOUNT or THREAD. PROMPT can be "-": then it is read from s
 With Auto builds and tests on, use "${BATTLECRUISERD:-battlecruiserd}" run --auto -- cargo test at the Git root
 for heavy checks that can run elsewhere. This includes the local computer in the choice. Keep local builds
 that need secrets, Git, local services or local output. Never repeat a failed check to try another machine.
+Add --docker after --auto or --host auto when a script needs Docker. Auto detects direct docker and
+docker-compose commands and checks Docker access on eligible machines before sending files.
 
 When the person asks for a remote check on a configured machine, an unrestricted agent can run
 "$BATTLECRUISERD" run --host NAME -- cargo test

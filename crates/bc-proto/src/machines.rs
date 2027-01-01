@@ -6,7 +6,7 @@ use std::path::Path;
 
 const MAX_BYTES: usize = 1024 * 1024;
 
-pub const CHECK_HINT: &str = r#"Battlecruiser Auto is on for builds and tests. For heavy checks that can run on a mapped machine, use "${BATTLECRUISERD:-battlecruiserd}" run --auto -- COMMAND from the Git root. It compares local and remote load. Remote copies include nonignored new files. Keep checks local if they need secrets, Git metadata, local services or local build output. Never send private data."#;
+pub const CHECK_HINT: &str = r#"Battlecruiser Auto is on for builds and tests. For heavy checks that can run on a mapped machine, use "${BATTLECRUISERD:-battlecruiserd}" run --auto -- COMMAND from the Git root. It compares local and remote load. Add --docker after --auto when a script or test uses Docker. Direct docker and docker-compose commands are detected automatically. Remote copies include nonignored new files. Keep checks local if they need secrets, Git metadata, local services or local build output. Never send private data."#;
 
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -33,11 +33,23 @@ pub struct Host {
     pub preference: Preference,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub overrides: BTreeMap<String, Preference>,
+    // Existing machines already accept Docker checks through Auto.
+    #[serde(default = "enabled")]
+    pub docker: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub docker_overrides: BTreeMap<String, bool>,
     #[serde(default)]
     pub projects: BTreeMap<String, String>,
 }
 
 impl Host {
+    pub fn docker_for(&self, path: &str) -> bool {
+        self.docker_overrides
+            .get(path)
+            .copied()
+            .unwrap_or(self.docker)
+    }
+
     pub fn auto_connect(&self) -> bool {
         self.enabled
             && (self.preference != Preference::Manual
@@ -148,6 +160,7 @@ impl Machines {
             if host
                 .overrides
                 .keys()
+                .chain(host.docker_overrides.keys())
                 .any(|p| !host.projects.contains_key(p))
             {
                 return Err(io::Error::other(
@@ -363,6 +376,25 @@ mod tests {
         list.hosts[0].overrides.clear();
         assert!(!list.hosts[0].auto_connect());
         list.local_overrides.insert("relative".into(), Less);
+        assert!(list.encode().is_err());
+    }
+
+    #[test]
+    fn docker_preferences_inherit_and_only_apply_to_mapped_paths() {
+        let mut list: Machines = serde_json::from_str(
+            r#"{"hosts":[{"name":"lab","ssh":"box","projects":{"/one":"/repo"}}]}"#,
+        )
+        .unwrap();
+        assert!(list.hosts[0].docker_for("/one"));
+        list.hosts[0].docker = false;
+        list.hosts[0].docker_overrides.insert("/one".into(), true);
+        assert!(list.hosts[0].docker_for("/one"));
+        assert!(!list.hosts[0].docker_for("/two"));
+        assert_eq!(
+            serde_json::from_slice::<Machines>(&list.encode().unwrap()).unwrap(),
+            list
+        );
+        list.hosts[0].projects.clear();
         assert!(list.encode().is_err());
     }
 

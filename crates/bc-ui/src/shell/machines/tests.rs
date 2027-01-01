@@ -617,6 +617,7 @@ fn settings_can_remove_the_last_machine_and_add_the_first_without_reopening(
     assert_eq!(h.ssh, "dev@desk");
     assert_eq!(h.socket.as_deref(), Some("/srv/socket"));
     assert!(!h.enabled);
+    assert!(!h.docker);
     assert_eq!(h.preference, Preference::Manual);
     assert_eq!(config.mapped(0, "/work/app", 1), Some("/srv/app"));
     press(cx, "edit machine 0");
@@ -736,6 +737,53 @@ fn changing_weights_in_the_list_keeps_other_repositories_on_their_defaults(
 }
 
 #[gpui::test]
+fn docker_selection_and_test_are_independent_of_load_and_repository_weight(
+    cx: &mut TestAppContext,
+) {
+    let (app, cx) = setup(cx, 1);
+    let read = || Machines::read(app._home.path()).unwrap();
+    key(cx, "ctrl-,");
+    press(cx, "section Machines");
+    press(cx, "docker 0 Off");
+    assert!(!read().hosts[0].docker);
+    press(cx, "test docker 0");
+    let request = loop {
+        if let (id, Call::TestDocker { machine }) = next_call(&app.sends[0]) {
+            assert_eq!(machine, "lab");
+            break id;
+        }
+    };
+    app.local
+        .update(cx, |s, cx| s.reply(request, Ok(Reply::Done), cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("docker 0 Ready").is_some());
+    assert!(!read().hosts[0].docker);
+    press(cx, "test docker 0");
+    cx.executor().advance_clock(Duration::from_secs(16));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("docker 0 Unavailable").is_some());
+    assert!(cx.debug_bounds("machine error").is_some());
+    assert!(cx.debug_bounds("docker 0 Ready").is_none());
+    press(cx, "repository preferences");
+    cx.simulate_input("café");
+    key(cx, "enter");
+    press(cx, "docker 0 On");
+    let config = read();
+    assert!(!config.hosts[0].docker);
+    assert!(config.hosts[0].docker_for("/work/café"));
+    assert!(config.hosts[0].overrides.is_empty());
+    press(cx, "edit machine 0");
+    press(cx, "save machine");
+    assert_eq!(config, read());
+    press(cx, "docker 0 Global (Off)");
+    assert!(read().hosts[0].docker_overrides.is_empty());
+    press(cx, "repository preferences");
+    cx.simulate_input("zebra");
+    key(cx, "enter");
+    assert!(cx.debug_bounds("docker 0 On").is_none());
+}
+
+#[gpui::test]
 fn auto_uses_the_same_repository_when_started_from_the_other_machine(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, 1);
     key(cx, "ctrl-,");
@@ -779,15 +827,19 @@ fn unmapping_the_repository_removes_its_preference(cx: &mut TestAppContext) {
     cx.simulate_input("café");
     key(cx, "enter");
     press(cx, "machine 1 preference Less");
+    press(cx, "docker 0 Off");
     press(cx, "edit machine 0");
     press(cx, "preference Normal");
     press(cx, "save machine");
     let read = || Machines::read(app._home.path()).unwrap();
     assert_eq!(read().preference(1, Some("/work/café")), Preference::Less);
+    assert!(!read().hosts[0].docker_for("/work/café"));
     press(cx, "edit machine 0");
     press(cx, "unmap project 0");
     press(cx, "save machine");
     assert!(read().hosts[0].overrides.is_empty());
+    assert!(read().hosts[0].docker_overrides.is_empty());
+    assert!(read().hosts[0].docker_for("/work/café"));
     assert!(cx.debug_bounds("unmapped machine 0").is_some());
     press(cx, "edit machine 0");
     press(cx, "add mapping");

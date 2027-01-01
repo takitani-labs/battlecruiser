@@ -3,7 +3,7 @@ package com.takitanilabs.battlecruiser.proto
 import androidx.compose.runtime.Immutable
 
 object Protocol {
-    const val PROTO: Int = 53
+    const val PROTO: Int = 54
     const val MIN_PROTO: Int = 38
     const val WRONG_SECRET_CODE: Int = 4001
     const val SAMPLE_RATE: Int = 16_000

@@ -13,6 +13,7 @@ use std::path::Path;
 
 pub enum Job {
     Load,
+    TestDocker(String),
     Export(Box<Export>),
     Import(ProjectId, String, AccountId, Box<Transfer>),
 }
@@ -62,6 +63,9 @@ impl Job {
         let result = match self {
             Self::Load => {
                 load::sample().map(|sample| Input::Answer(token, Ok(Reply::MachineLoad(sample))))
+            }
+            Self::TestDocker(name) => {
+                checks::test_docker(&name).map(|()| Input::Answer(token, Ok(Reply::Done)))
             }
             Self::Export(mut job) => {
                 export(Path::new(&job.cwd), &mut job.data).map(|()| Input::Exported(token, job))

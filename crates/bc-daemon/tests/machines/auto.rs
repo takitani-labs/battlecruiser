@@ -27,6 +27,7 @@ IFS= read -r probe
 printf '%s' "$probe" > "$HOME/$2.probe"
 case "$2" in
     offline) exit 255 ;;
+    broken_docker) echo '"unreachable"'; exit 0 ;;
     stuck) exec sleep 30 ;;
     missing) echo null; exit 0 ;;
     malformed) echo not-a-load; exit 0 ;;
@@ -269,6 +270,126 @@ fn a_stalled_probe_cannot_block_another_machine() {
     assert!(out.status.success(), "{out:?}");
     assert_eq!(out.stdout, b"done\n");
     assert!(start.elapsed() < Duration::from_secs(15));
+}
+
+#[test]
+fn docker_checks_filter_hosts_before_ssh_and_use_the_worktree_mapping() {
+    let check =
+        fleet(json!([{"name":"huge","docker":false},{"name":"small"},{"name":"broken_docker"}]));
+    let home = check.0.path();
+    let worktree = add_worktree(home);
+    let run = || {
+        check
+            .invoke(
+                &["--host", "auto", "--docker"],
+                &["sh", "-c", "echo $WORKER"],
+            )
+            .current_dir(&worktree)
+            .output()
+            .unwrap()
+    };
+    let out = run();
+    assert_eq!(out.stdout, b"small\n", "{out:?}");
+    assert!(!home.join("huge.probe").exists());
+    assert!(!home.join("broken_docker.key").exists());
+    let probe: Value =
+        serde_json::from_slice(&fs::read(home.join("small.probe")).unwrap()).unwrap();
+    assert_eq!(
+        probe,
+        json!({"proto":bc_proto::PROTO, "program":"sh", "docker":true})
+    );
+    let config = home.join("machines.json");
+    let mut data: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    let key = home.join("project").canonicalize().unwrap();
+    data["hosts"][0]["docker_overrides"] = json!({(key.to_str().unwrap()):true});
+    data["hosts"][1]["docker_overrides"] = json!({(key.to_str().unwrap()):false});
+    fs::write(config, data.to_string()).unwrap();
+    let out = run();
+    assert_eq!(out.stdout, b"huge\n", "{out:?}");
+}
+
+#[test]
+fn docker_programs_are_detected_but_other_checks_keep_their_normal_candidates() {
+    let check = fleet(json!([{"name":"huge","docker":false}]));
+    let home = check.0.path();
+    for program in ["docker", "/opt/bin/docker", "docker-compose"] {
+        let out = check.on("auto", &[program, "version"]).output().unwrap();
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("Enable Docker"));
+        assert!(!home.join("huge.probe").exists());
+    }
+    let out = check.on("auto", &["echo", "docker"]).output().unwrap();
+    assert_eq!(out.stdout, b"docker\n", "{out:?}");
+}
+
+#[test]
+fn local_auto_checks_require_working_docker_when_the_remote_opts_out() {
+    let check = fleet(json!([{"name":"huge","docker":false}]));
+    let home = check.0.path();
+    let path = home.join("machines.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    config["auto_checks"] = json!(true);
+    fs::write(path, config.to_string()).unwrap();
+    let docker = home.join("docker");
+    fs::write(&docker, "#!/bin/sh\ntest -f \"$HOME/ready\"\n").unwrap();
+    fs::set_permissions(&docker, fs::Permissions::from_mode(0o755)).unwrap();
+    let run = || {
+        check
+            .invoke(&["--auto", "--docker"], &["touch", "ran"])
+            .output()
+            .unwrap()
+    };
+    let out = run();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("This computer: Cannot reach Docker"));
+    assert!(!home.join("project/ran").exists());
+    fs::write(home.join("ready"), "").unwrap();
+    let out = run();
+    assert!(out.status.success(), "{out:?}");
+    assert!(home.join("project/ran").exists());
+    assert!(!home.join("huge.probe").exists());
+}
+
+#[test]
+fn docker_access_is_checked_on_the_receiver_before_sending_files() {
+    let check = fleet(json!([{"name":"lab"}]));
+    let home = check.0.path();
+    let docker = home.join("docker");
+    fs::write(
+        &docker,
+        r#"#!/bin/sh
+[ "$1" = version ] || exit 7
+echo "private diagnostic" >&2
+test -e "$HOME/ready"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&docker, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(
+        home.join("ssh"),
+        r#"#!/bin/sh
+export BATTLECRUISER_HOME="$HOME/remote"
+exec "$DAEMON" receive-check --probe
+"#,
+    )
+    .unwrap();
+    let run = || {
+        check
+            .invoke(&["--host", "auto", "--docker"], &["echo", "ok"])
+            .output()
+            .unwrap()
+    };
+    let out = run();
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && error.contains("Cannot reach Docker"),
+        "{out:?}"
+    );
+    assert!(!error.contains("private diagnostic"));
+    assert!(!home.join("remote/checks").exists());
+    fs::write(home.join("ready"), "").unwrap();
+    let out = run();
+    assert_eq!(out.stdout, b"ok\n", "{out:?}");
 }
 
 #[test]

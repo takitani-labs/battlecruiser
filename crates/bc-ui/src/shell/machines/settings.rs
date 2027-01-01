@@ -12,6 +12,7 @@ use std::path::Path;
 enum Change {
     AutoChecks(bool),
     Preference(usize, Option<String>, Option<Preference>),
+    Docker(usize, Option<String>, Option<bool>),
     Add(Host),
     Replace(usize, Host),
     Remove(usize),
@@ -55,6 +56,20 @@ impl Fleet {
                 config.auto_checks = on;
                 None
             }
+            Change::Docker(index, project, value) => {
+                let host = config.hosts.get_mut(index).ok_or_else(removed)?;
+                match (project, value) {
+                    (None, Some(on)) => host.docker = on,
+                    (Some(path), Some(on)) => {
+                        host.docker_overrides.insert(path, on);
+                    }
+                    (Some(path), None) => {
+                        host.docker_overrides.remove(&path);
+                    }
+                    (None, None) => return Ok(()),
+                }
+                None
+            }
             Change::Preference(index, project, value) => {
                 let (global, overrides) = if index == 0 {
                     (&mut config.local, &mut config.local_overrides)
@@ -83,6 +98,12 @@ impl Fleet {
                 host.overrides = std::mem::take(&mut old.overrides);
                 host.overrides
                     .retain(|path, _| host.projects.contains_key(path));
+                if old.ssh == host.ssh {
+                    host.docker = old.docker;
+                    host.docker_overrides = std::mem::take(&mut old.docker_overrides);
+                    host.docker_overrides
+                        .retain(|path, _| host.projects.contains_key(path));
+                }
                 *old = host;
                 Some(i)
             }
@@ -186,6 +207,8 @@ impl Editor {
             enabled: self.enabled,
             preference: self.preference,
             overrides: BTreeMap::new(),
+            docker: false,
+            docker_overrides: BTreeMap::new(),
             projects: self.projects.clone(),
         };
         Ok(match self.index {
@@ -216,6 +239,8 @@ pub(in crate::shell) struct MachineSettings {
     editor: Option<Editor>,
     error: Option<String>,
     testing: Option<(Option<usize>, Task<()>)>,
+    testing_docker: Option<(String, Task<()>)>,
+    docker_results: BTreeMap<String, bool>,
     sample: Option<(Instant, Load)>,
 }
 
@@ -241,6 +266,8 @@ impl MachineSettings {
             editor: None,
             error: None,
             testing: None,
+            testing_docker: None,
+            docker_results: BTreeMap::new(),
             sample: None,
         }
     }
@@ -257,6 +284,7 @@ impl MachineSettings {
 
     pub(in crate::shell) fn cancel_test(&mut self) {
         self.testing = None;
+        self.testing_docker = None;
     }
 
     fn clear(&mut self, cx: &mut Context<Self>) {
@@ -346,6 +374,55 @@ impl MachineSettings {
                 cx.notify();
             }
         }
+    }
+
+    fn test_docker(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(fleet) = self.fleet.upgrade() else {
+            return;
+        };
+        self.clear(cx);
+        let f = fleet.read(cx);
+        let Some(host) = f.config.hosts.get(index).filter(|h| h.enabled) else {
+            return;
+        };
+        if !f.enabled(cx) || f.active != 0 {
+            return;
+        }
+        let name = host.name.clone();
+        let ssh = host.ssh.clone();
+        let store = f.shell.read(cx).store.clone();
+        let answer = store.update(cx, |s, _| {
+            s.call(Call::TestDocker {
+                machine: name.clone(),
+            })
+        });
+        let timeout = cx.background_executor().timer(Duration::from_secs(15));
+        self.docker_results.remove(&ssh);
+        self.testing_docker = Some((
+            ssh.clone(),
+            cx.spawn(async move |this, cx| {
+                let result = smol::future::or(
+                    async {
+                        match answer.await {
+                            Ok(Reply::Done) => Ok(()),
+                            Err(e) => Err(e.to_string()),
+                            _ => Err("Unexpected Docker test response.".into()),
+                        }
+                    },
+                    async {
+                        timeout.await;
+                        Err("Docker test timed out. Check the SSH connection.".into())
+                    },
+                )
+                .await;
+                let _ = this.update(cx, |s, cx| {
+                    s.testing_docker = None;
+                    s.docker_results.insert(ssh, result.is_ok());
+                    s.error = result.err().map(|e| format!("{name}: {e}"));
+                    cx.notify();
+                });
+            }),
+        ));
     }
 
     fn test(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
@@ -698,6 +775,55 @@ impl MachineSettings {
             })
     }
 
+    fn docker(&self, i: usize, host: &Host, cx: &Context<Self>) -> Div {
+        let p = cx.palette();
+        let state = |on| if on { "On" } else { "Off" };
+        let selected = match &self.repository {
+            None => Some(host.docker),
+            Some(path) => host.docker_overrides.get(path).copied(),
+        };
+        let options = self
+            .repository
+            .is_some()
+            .then_some(None)
+            .into_iter()
+            .chain([Some(true), Some(false)])
+            .enumerate()
+            .map(|(at, value)| {
+                let label = value.map_or_else(
+                    || format!("Global ({})", state(host.docker)),
+                    |on| state(on).to_owned(),
+                );
+                button(("docker", i * 3 + at), label.clone(), Look::Ghost, cx)
+                    .debug_selector(move || format!("docker {i} {label}"))
+                    .when(selected == value, |d| d.bg(p.selected).text_color(p.text))
+                    .on_click(cx.listener(move |s, _, w, cx| {
+                        s.save(Ok(Change::Docker(i, s.repository.clone(), value)), w, cx);
+                    }))
+            });
+        let busy = self
+            .testing_docker
+            .as_ref()
+            .is_some_and(|(ssh, _)| ssh == &host.ssh);
+        row()
+            .child(div().id(("docker-label", i)).t12().text_color(p.text_2)
+                .child("Docker in Auto")
+                .tooltip(|w, cx| Tooltip::new("Allow Auto to choose this machine for checks that need Docker. Testing uses the SSH account and sends no project files.").build(w, cx)))
+            .child(row().gap(px(2.)).children(options))
+            .when(host.enabled, |d| d.child(row().ml_auto()
+                .when_some(self.docker_results.get(&host.ssh).copied(), |d, ok| {
+                    let label = if ok { "Ready" } else { "Unavailable" };
+                    d.child(div().t12().text_color(if ok {p.point} else {p.fault})
+                        .debug_selector(move || format!("docker {i} {label}")).child(label))
+                })
+                .when(busy, |d| d.child(waiting("Testing Docker")))
+                .when(!busy, |d| d.child(
+                    button(("test-docker", i), "Test Docker", Look::Ghost, cx)
+                        .debug_selector(move || format!("test docker {i}"))
+                        .on_click(cx.listener(move |s, _, _, cx| s.test_docker(i, cx)))
+                ))))
+    }
+
     fn test_button(
         &self,
         index: Option<usize>,
@@ -729,6 +855,7 @@ impl MachineSettings {
     }
 
     fn list(&self, f: &Fleet, w: &Window, cx: &Context<Self>) -> Div {
+        const HEIGHT: f32 = 138.;
         let p = cx.palette();
         let query = rank::fold(&self.filter.read(cx).value());
         let matches: Vec<_> = f
@@ -896,20 +1023,26 @@ impl MachineSettings {
                             Some(
                                 column()
                                     .w_full()
-                                    .h(px(102.))
+                                    .h(px(HEIGHT))
                                     .justify_center()
                                     .gap(px(8.))
                                     .border_b_1()
                                     .border_color(p.line)
                                     .child(header)
-                                    .child(preference),
+                                    .child(preference)
+                                    .when(
+                                        s.repository
+                                            .as_ref()
+                                            .is_none_or(|path| h.projects.contains_key(path)),
+                                        |d| d.child(s.docker(i, h, cx)),
+                                    ),
                             )
                         })
                         .collect()
                 }),
             )
             .w_full()
-            .h(px(count.min(4) as f32 * 102.)),
+            .h(px(count.min(4) as f32 * HEIGHT)),
         )
     }
 

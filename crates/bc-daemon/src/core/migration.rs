@@ -12,6 +12,7 @@ impl Core {
         } else {
             match call {
                 Call::MachineLoad => Ok(MachineJob::Load),
+                Call::TestDocker { machine } => Ok(MachineJob::TestDocker(machine)),
                 Call::ExportThread { thread } => self.pack(thread)?,
                 Call::ImportThread {
                     project,

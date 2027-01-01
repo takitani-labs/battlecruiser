@@ -70,6 +70,7 @@ impl Core {
             // Of those that people sent. Whatever an agent looked at is refused where the file is.
             | Call::Picture { .. } => Ok(false),
             Call::MachineLoad
+            | Call::TestDocker { .. }
             | Call::CheckOn { .. }
             | Call::ExportThread { .. }
             | Call::ImportThread { .. }

@@ -644,6 +644,12 @@ fn calls() -> Vec<(Call, bool)> {
         (Call::Away { since: None }, false),
         (Call::MachineLoad, false),
         (
+            Call::TestDocker {
+                machine: "builder".into(),
+            },
+            false,
+        ),
+        (
             Call::CheckOn {
                 thread,
                 machine: "builder".into(),

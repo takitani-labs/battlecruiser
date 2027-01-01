@@ -1,11 +1,15 @@
 mod client;
 
 pub use client::send;
+pub(super) use client::test_docker;
 
 use super::{files, load};
 use crate::worktree::Git;
 use anyhow::{Context as _, Result, bail, ensure};
-use bc_proto::{Feature, PROTO, ThreadId, home, machines::Machines};
+use bc_proto::{
+    Feature, PROTO, ThreadId, home,
+    machines::{Load, Machines},
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,6 +20,7 @@ use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 const MAX_TREE: usize = 512 * 1024 * 1024;
 const MAX_HEADER: u64 = 16 * 1024 * 1024;
@@ -41,6 +46,63 @@ impl Entry {
 struct Probe {
     proto: u32,
     program: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    docker: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Reading {
+    Load(Load),
+    Docker(DockerError),
+    Missing,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum DockerError {
+    MissingCli,
+    Unreachable,
+    Timeout,
+}
+
+impl DockerError {
+    fn message(&self) -> &'static str {
+        match self {
+            Self::MissingCli => "Docker is missing from PATH.",
+            Self::Unreachable => "Cannot reach Docker. Check the service and the user's access.",
+            Self::Timeout => "Docker did not respond in time.",
+        }
+    }
+}
+
+fn docker_ready() -> Result<(), DockerError> {
+    use crate::system;
+    use DockerError::*;
+    let child = system::start(
+        Command::new("docker")
+            .args(["version", "--format", "{{.Server.Version}}"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    )
+    .map_err(|e| {
+        if e.kind() == io::ErrorKind::NotFound {
+            MissingCli
+        } else {
+            Unreachable
+        }
+    })?;
+    match system::follow(
+        child,
+        Duration::from_secs(2),
+        Duration::from_millis(100),
+        &mut |_| {},
+    ) {
+        Ok(Some((true, _))) => Ok(()),
+        Ok(None) => Err(Timeout),
+        _ => Err(Unreachable),
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -348,11 +410,19 @@ pub fn receive(probe: bool) -> Result<i32> {
     let reserved = if probe {
         let probe: Probe = read_header(&mut input)?;
         ensure!(probe.proto == PROTO, "Incompatible check protocol");
-        let available = probe.program.as_deref().is_none_or(installed);
-        let sample = available.then(load::sample).transpose()?;
-        header(&mut io::stdout().lock(), &sample)?;
+        if probe.docker
+            && let Err(e) = docker_ready()
+        {
+            header(&mut io::stdout().lock(), &Reading::Docker(e))?;
+            return Ok(0);
+        }
+        if !probe.program.as_deref().is_none_or(installed) {
+            header(&mut io::stdout().lock(), &Reading::Missing)?;
+            return Ok(0);
+        }
+        header(&mut io::stdout().lock(), &Reading::Load(load::sample()?))?;
         // Only the chosen host gets the key. Reserve its directory before accepting a manifest.
-        if !available || input.fill_buf()?.is_empty() {
+        if input.fill_buf()?.is_empty() {
             return Ok(0);
         }
         let key: String = read_header(&mut input)?;

@@ -325,7 +325,10 @@ impl Core {
                     Ok(Reply::Done)
                 }
             }
-            Call::MachineLoad | Call::ExportThread { .. } | Call::ImportThread { .. } => {
+            Call::MachineLoad
+            | Call::TestDocker { .. }
+            | Call::ExportThread { .. }
+            | Call::ImportThread { .. } => {
                 #[cfg(unix)]
                 return self.machine(token, call);
                 #[cfg(windows)]

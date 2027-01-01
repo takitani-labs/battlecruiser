@@ -155,6 +155,8 @@ Click **Auto** before typing in a new thread. It chooses once. A machine marked 
 
 Set the weight for each machine directly in the list. **Global** sets the defaults. Choose **Repository**, search by name or path and change only the machines you want to treat differently for that project. Click **Global** in a machine's row to return to the default shown there. Changes apply to the next Auto choice for a thread or a check.
 
+**Docker in Auto** lets Auto choose a remote machine for checks that need Docker. Set it for each machine under **Global** or choose **Repository** to make an exception for a mapped project. Machines added in Settings start with Docker off. Entries without a `docker` field keep accepting Docker checks. **Test Docker** checks that the SSH user can reach the Docker engine without sending project files, installing anything or changing permissions. You can test even when the setting is off.
+
 The window and the command line share `machines.json` in the local data directory (`$BATTLECRUISER_HOME`, normally `~/.local/share/battlecruiser`). If you edit the file by hand, reopen the window to load it. For example, this configuration favors `build` over the local computer and connects to `lab` on demand.
 
 ```json
@@ -165,6 +167,7 @@ The window and the command line share `machines.json` in the local data director
       "name": "build",
       "ssh": "dev@build-box",
       "preference": "prefer",
+      "docker": true,
       "projects": { "/home/alex/src/app": "/Users/alex/work/app" }
     },
     {
@@ -172,13 +175,14 @@ The window and the command line share `machines.json` in the local data director
       "ssh": "lab-alias",
       "socket": "/data/battlecruiser/socket",
       "preference": "manual",
+      "docker": false,
       "projects": { "/home/alex/src/app": "/srv/src/app" }
     }
   ]
 }
 ```
 
-For an exception, add `"overrides": { "/home/alex/src/app": "less" }` inside a host. Use `local_overrides` at the top level for this computer. Both use the exact local project path. Removing a mapping also removes its preference. A remote machine connects on demand when its global preference and all its overrides are `manual`.
+For an exception, add `"overrides": { "/home/alex/src/app": "less" }` or `"docker_overrides": { "/home/alex/src/app": false }` inside a host. Use `local_overrides` at the top level for this computer. Each uses the exact local project path. Removing a mapping also removes both overrides. A remote machine connects on demand when its global preference and all its overrides are `manual`.
 
 Use unique names and SSH targets. A target can be an alias or a MagicDNS name. Add `"enabled": false` to a host to keep its settings without connecting to it. The optional socket must be absolute. Project keys are exact local project paths. The values are their counterparts on the named host. Two remote projects correspond when they share a local key. Check these mappings before sending any files. The window never matches by folder name. Standalone `--ssh` and `--socket` windows still connect to one daemon.
 
@@ -198,6 +202,8 @@ Turn on **Settings > Machines > Global > Auto builds and tests** to let agents c
 
 For a suitable check the agent runs `battlecruiserd run --auto -- cargo test` at the Git root. Auto compares this computer with mapped remotes using the same weights as new threads. This computer wins ties. If no remote is available, the command can still run here when installed and the local preference allows it. The helper checks the switch again on each call. Turning it off prevents further automatic transfers. It leaves running checks alone.
 
+Auto recognizes `docker` and `docker-compose` commands. When a script uses Docker, declare it with `battlecruiserd run --auto --docker -- npm run test:e2e`. Use `--host auto --docker` to consider only remotes. Auto skips remotes with **Docker in Auto** off and checks Docker access on each candidate before choosing. The setting only affects automatic placement. It cannot detect Docker inside an unmarked script or prevent a command on a named host from using it.
+
 Use trusted machines. A remote check sends files and arguments to the selected computer and leaves build output there. Keep a build local when you need its artifacts here. Run checks that depend on local services, credentials or Git metadata directly.
 
 Run `battlecruiserd run --host auto -- cargo test` to pick a remote machine for this check. When an agent runs the command, **Check** and the machine name appear in that thread's header until the command ends. The agent stays on its original machine. Map the project in **Settings > Machines** and update `battlecruiserd` on both ends. A linked worktree uses its own mappings if any, otherwise it uses the main repository's mappings. Auto skips disabled and manual machines. It checks for the command and ranks fresh CPU and memory readings with the same preferences as **Start on**.
@@ -207,6 +213,8 @@ Auto checks the executable you name. For `sh -c 'cargo test'` it can only check 
 Run `battlecruiserd run --host build -- cargo test` in a Git working tree. An unrestricted agent can use `"$BATTLECRUISERD" run --host build -- cargo test`. The SSH login needs the matching `battlecruiserd` on its PATH and the tools for the command. The command runs from a private copy of the working tree root, without Git metadata or interactive input. It streams output and returns the remote exit status. Ctrl+C cancels the check. SSH failure never runs the command locally.
 
 Each run compares file hashes, sends changed contents and removes only paths managed by the previous sync. The remote SSH account keeps the copy and build caches under its Battlecruiser data directory in `checks/<key>/source`. Only one check can use a copy at a time. Use foreground commands and trusted machines. The helper runs with your remote user's permissions. It uses the data directory of the SSH login, independently of the optional forwarded socket.
+
+The remote copy starts without ignored dependencies such as `node_modules`. To install them and run the tests on the same remote, use `battlecruiserd run --host auto --docker -- sh -c 'npm ci && npm run test:e2e'`.
 
 The helper checks the calling agent's thread, account and reported permission mode. It identifies agents through the environment the daemon gives them. A process with access to your SSH keys can also use SSH directly. Use separate OS accounts or a sandbox to keep untrusted code away from those keys.
 

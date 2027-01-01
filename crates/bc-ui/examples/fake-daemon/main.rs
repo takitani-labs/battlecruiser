@@ -395,6 +395,7 @@ impl World {
         let mut then = None;
         let result = match call {
             Call::MachineLoad => Ok(Reply::MachineLoad(bc_proto::machines::Load { cpus: 8, busy: 25., available: 8 << 30, total: 16 << 30 })),
+            Call::TestDocker { .. } => Err(error(ErrorCode::Denied, "The sample daemon has no Docker connection.")),
             Call::CheckOn { .. } | Call::ExportThread { .. } | Call::ImportThread { .. } => Err(error(ErrorCode::Denied, "The sample daemon has no working tree.")),
             Call::Watch => {
                 client.watches = true;

@@ -1,4 +1,6 @@
-use super::{Entry, MAX_HEADER, Probe, Request, allowed, code, decode, encode, files, snapshot};
+use super::{
+    Entry, MAX_HEADER, Probe, Reading, Request, allowed, code, decode, encode, files, snapshot,
+};
 use crate::worktree::{Git, make};
 use anyhow::{Context as _, Result, bail, ensure};
 use bc_proto::machines::{Host, Load, Machines, Preference};
@@ -83,6 +85,18 @@ impl Connection {
         decode(bytes)
     }
 
+    async fn probe(&mut self, probe: &Probe, deadline: Instant) -> Result<Load> {
+        match timeout_at(deadline, self.ask(probe, 1024))
+            .await
+            .context("SSH check timed out.")?
+            .context("No load reading. Check SSH and update battlecruiserd.")?
+        {
+            Reading::Load(load) => Ok(load),
+            Reading::Missing => bail!("command unavailable"),
+            Reading::Docker(error) => bail!(error.message()),
+        }
+    }
+
     async fn run(
         mut self,
         root: &Path,
@@ -151,6 +165,7 @@ async fn report(socket: PathBuf, thread: ThreadId, machine: String) -> io::Resul
 pub(super) struct Candidates<'a> {
     local: Preference,
     pub(super) hosts: Vec<(&'a Host, Preference)>,
+    project: &'a str,
 }
 
 pub(super) fn mapped<'a>(machines: &'a Machines, path: &Path) -> Option<Candidates<'a>> {
@@ -170,6 +185,7 @@ pub(super) fn mapped<'a>(machines: &'a Machines, path: &Path) -> Option<Candidat
         })
         .collect();
     Some(Candidates {
+        project: key,
         local: machines.preference(0, Some(key)),
         hosts,
     })
@@ -205,6 +221,27 @@ fn program(request: &Request) -> Result<Option<String>> {
     Ok(None)
 }
 
+pub(in crate::machines) fn test_docker(name: &str) -> Result<()> {
+    let machines = Machines::read(&home::home().context("Missing Battlecruiser home")?)?;
+    let host = machines
+        .hosts
+        .iter()
+        .find(|h| h.enabled && h.name == name)
+        .context("Choose an enabled machine.")?;
+    tokio::runtime::Handle::current().block_on(async {
+        let mut connection = Connection::open(host, true)?;
+        let probe = Probe {
+            proto: PROTO,
+            program: None,
+            docker: true,
+        };
+        connection
+            .probe(&probe, Instant::now() + Duration::from_secs(12))
+            .await?;
+        Ok(())
+    })
+}
+
 async fn sample(
     (host, preference): (&Host, Preference),
     probe: &Probe,
@@ -212,12 +249,9 @@ async fn sample(
 ) -> Result<(f64, Connection)> {
     ensure!(Instant::now() < deadline, "timed out");
     let mut connection = Connection::open(host, true)?;
-    let load: Option<Load> = timeout_at(deadline, connection.ask(probe, 1024))
-        .await
-        .context("timed out")?
-        .context("no load reading, check SSH and update battlecruiserd")?;
-    let score = load
-        .context("command unavailable")?
+    let score = connection
+        .probe(probe, deadline)
+        .await?
         .score(preference)
         .context("insufficient CPU or memory")?;
     Ok((score, connection))
@@ -226,23 +260,47 @@ async fn sample(
 async fn choose(
     candidates: Candidates<'_>,
     compare_local: bool,
+    docker: bool,
     request: &Request,
 ) -> Result<Option<Connection>> {
-    let Candidates { local, hosts } = candidates;
+    let Candidates {
+        local,
+        mut hosts,
+        project,
+    } = candidates;
+    if docker {
+        hosts.retain(|(host, _)| host.docker_for(project));
+    }
     let probe = &Probe {
         proto: request.proto,
         program: program(request)?,
+        docker,
     };
     let here = (compare_local
         && local != Preference::Manual
         && probe.program.as_deref().is_none_or(super::installed))
-    .then(|| tokio::task::spawn_blocking(super::load::sample));
+    .then(|| {
+        tokio::task::spawn_blocking(move || {
+            if docker {
+                super::docker_ready()?;
+            }
+            Ok::<_, super::DockerError>(
+                super::load::sample()
+                    .ok()
+                    .and_then(|load| load.score(local))
+                    .unwrap_or(0.),
+            )
+        })
+    });
     let deadline = Instant::now() + PROBE_WAIT;
     let mut samples = stream::iter(hosts.iter().enumerate())
         .map(|(index, &host)| async move { (index, sample(host, probe, deadline).await) })
         .buffer_unordered(16);
     let mut ready = vec![];
     let mut errors = vec![];
+    if docker && hosts.is_empty() {
+        errors.push("Enable Docker for this repository in Settings > Machines.".to_owned());
+    }
     while let Some((index, result)) = samples.next().await {
         let name = &hosts[index].0.name;
         match result {
@@ -251,12 +309,13 @@ async fn choose(
         }
     }
     let local_score = match here {
-        Some(task) => Some(
-            task.await?
-                .ok()
-                .and_then(|load| load.score(local))
-                .unwrap_or(0.),
-        ),
+        Some(task) => match task.await? {
+            Ok(score) => Some(score),
+            Err(e) => {
+                errors.push(format!("This computer: {}", e.message()));
+                None
+            }
+        },
         None => None,
     };
     ready.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
@@ -293,12 +352,22 @@ pub fn send(args: &[OsString]) -> Result<i32> {
         .iter()
         .map(|a| a.to_str().context("Expected UTF-8 arguments"))
         .collect::<Result<Vec<_>>>()?;
-    let (name, command) = match args.as_slice() {
-        ["--host", name, "--", command @ ..] => (Some(*name), command),
-        ["--auto", "--", command @ ..] => (None, command),
+    let (name, args) = match args.as_slice() {
+        ["--host", name, rest @ ..] => (Some(*name), rest),
+        ["--auto", rest @ ..] => (None, rest),
+        _ => bail!(crate::USAGE),
+    };
+    let (docker, command) = match args {
+        ["--docker", "--", command @ ..] if name.is_none_or(|n| n == "auto") => (true, command),
+        ["--", command @ ..] => (false, command),
         _ => bail!(crate::USAGE),
     };
     ensure!(command.first().is_some_and(|s| !s.is_empty()), crate::USAGE);
+    let docker = docker
+        || matches!(
+            Path::new(command[0]).file_name().and_then(|s| s.to_str()),
+            Some("docker" | "docker-compose")
+        );
     let (home, thread) = allowed()?;
     let machines = Machines::read(&home)?;
     let root = Git::new()
@@ -338,7 +407,7 @@ pub fn send(args: &[OsString]) -> Result<i32> {
             let connection = match target {
                 Target::Named(host) => Connection::open(host, false)?,
                 Target::Auto(candidates) => {
-                    match choose(candidates, name.is_none(), &request).await? {
+                    match choose(candidates, name.is_none(), docker, &request).await? {
                         Some(connection) => connection,
                         None => {
                             eprintln!("Running on this computer");
