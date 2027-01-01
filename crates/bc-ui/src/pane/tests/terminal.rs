@@ -471,17 +471,11 @@ fn hybrid_keeps_one_terminal_and_sends_only_on_enter(cx: &mut TestAppContext) {
     ui.live(busy);
     assert!(ui.cx.debug_bounds("screen").is_none());
     ui.keys("enter");
-    assert!(!ui.update(|p, _, _| p.current().unwrap().submitting));
-    assert!(ui.cx.debug_bounds("terminal request").is_some());
+    assert!(ui.update(|p, _, _| p.current().unwrap().submitting));
+    assert!(ui.cx.debug_bounds("terminal request").is_none());
+    assert!(ui.cx.debug_bounds("screen").is_none());
     assert!(ui.focused());
     assert_eq!(ui.text(), "a\nb");
-    ui.click("hide terminal check");
-    assert!(ui.cx.debug_bounds("screen").is_none());
-    assert!(ui.focused());
-    ui.keys("enter");
-    assert!(ui.cx.debug_bounds("terminal request").is_some());
-    ui.live(live);
-    assert!(ui.cx.debug_bounds("screen").is_none());
     ui.keys("enter");
     let id = submit(&mut ui);
     ui.error(id, ErrorCode::Busy);
@@ -497,6 +491,7 @@ fn hybrid_keeps_one_terminal_and_sends_only_on_enter(cx: &mut TestAppContext) {
     let id = submit(&mut ui);
     ui.reply(id, Ok(Reply::Done));
     assert_eq!(ui.text(), "");
+    ui.live(live);
     assert_eq!(attached, 1);
     ui.keys("x");
     ui.live(Live::default());

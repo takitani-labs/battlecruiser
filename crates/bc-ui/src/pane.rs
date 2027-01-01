@@ -129,7 +129,6 @@ enum Close {
 
 pub struct Pane {
     terminal: Option<Entity<crate::panel::terminal::Terminal>>,
-    checking_terminal: bool,
     store: Entity<Store>,
     #[cfg(unix)]
     pub(crate) composer_id: u64,
@@ -286,7 +285,6 @@ impl Pane {
         Self {
             store,
             terminal: None,
-            checking_terminal: false,
             #[cfg(unix)]
             composer_id: 0,
             default_view: AgentView::default(),

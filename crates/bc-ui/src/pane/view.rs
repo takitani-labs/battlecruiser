@@ -593,12 +593,8 @@ impl Render for Pane {
                                     .child(transcript)
                                     .child(rail),
                             )
-                            .when(owner.prompt.is_some() || self.checking_terminal, |d| {
-                                let height = if owner.prompt.is_some() {
-                                    crate::theme::code_line() * 12. + LOW + 72.
-                                } else {
-                                    crate::theme::code_line() * 16. + LOW + 20.
-                                };
+                            .when(owner.prompt.is_some(), |d| {
+                                let height = crate::theme::code_line() * 12. + LOW + 72.;
                                 d.child(
                                     div()
                                         .w_full()

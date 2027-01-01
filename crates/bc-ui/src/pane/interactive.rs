@@ -170,7 +170,6 @@ impl Pane {
         if instance == self.terminal.as_ref().and_then(|t| t.read(cx).instance) {
             return self.sync_prompt(window, cx);
         }
-        self.checking_terminal = false;
         if let Some(place) = self.place()
             && let Some(local) = self.local.get_mut(&place)
         {
@@ -205,17 +204,6 @@ impl Pane {
                     terminal.focus_handle(cx).focus(window, cx);
                 }
             }
-            cx.subscribe_in(
-                &terminal,
-                window,
-                |this, _, _: &crate::panel::terminal::HideCheck, w, cx| {
-                    this.checking_terminal = false;
-                    this.sync_prompt(w, cx);
-                    this.focus_composer(w, cx);
-                    cx.notify();
-                },
-            )
-            .detach();
             self.terminal = Some(terminal);
             self.sync_prompt(window, cx);
         }
@@ -227,13 +215,8 @@ impl Pane {
         };
         let hybrid = self.hybrid(cx);
         let prompt = self.owner(cx).filter(|_| hybrid).and_then(|o| o.prompt);
-        self.checking_terminal &= hybrid && prompt.is_none() && self.running(cx);
-        terminal.update(cx, |t, cx| t.inline(prompt, self.checking_terminal, cx));
-        if hybrid
-            && prompt.is_none()
-            && !self.checking_terminal
-            && terminal.focus_handle(cx).is_focused(window)
-        {
+        terminal.update(cx, |t, cx| t.inline(prompt, cx));
+        if hybrid && prompt.is_none() && terminal.focus_handle(cx).is_focused(window) {
             self.focus_composer(window, cx);
         }
     }
@@ -280,8 +263,13 @@ impl Pane {
         self.hybrid(cx)
             && self.terminal.is_some()
             && self.conversation(cx).is_some_and(|t| {
-                t.live.activity == Activity::Resting
-                    && t.live.interactive.is_some_and(|o| o.prompt.is_none())
+                !matches!(
+                    t.live.activity,
+                    Activity::Starting | Activity::Stopping { .. }
+                ) && t
+                    .live
+                    .interactive
+                    .is_some_and(|o| o.ready && !o.detached && o.prompt.is_none())
             })
             && self.store.read(cx).foreground
             && *self.store.read(cx).link() == Link::Online
@@ -302,19 +290,6 @@ impl Pane {
             return;
         }
         if !self.can_submit(cx) {
-            // An older daemon may already have missed the CLI's request.
-            if self.running(cx)
-                && self
-                    .owner(cx)
-                    .is_some_and(|o| o.ready && o.prompt.is_none())
-                && self
-                    .current()
-                    .is_some_and(|l| !l.submitting && !l.draft.locked() && !l.draft.is_blank())
-            {
-                self.checking_terminal = true;
-                self.sync_prompt(window, cx);
-                cx.notify();
-            }
             return;
         }
         let (Some(place), Some(config)) = (self.place(), self.config(cx)) else {

@@ -241,7 +241,7 @@ impl Pane {
     }
 
     pub fn go_to_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if (self.checking_terminal || self.owner(cx).is_some_and(|o| o.prompt.is_some()))
+        if self.owner(cx).is_some_and(|o| o.prompt.is_some())
             && let Some(terminal) = &self.terminal
             && !terminal.focus_handle(cx).is_focused(window)
         {

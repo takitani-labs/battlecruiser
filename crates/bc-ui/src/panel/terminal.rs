@@ -59,10 +59,6 @@ enum State {
     Failed(String),
 }
 
-pub(crate) struct HideCheck;
-
-impl gpui::EventEmitter<HideCheck> for Terminal {}
-
 pub struct Terminal {
     id: ThreadId,
     pub(crate) instance: Option<bc_proto::RequestId>,
@@ -198,15 +194,8 @@ impl Focusable for Terminal {
 }
 
 impl Terminal {
-    pub(crate) fn inline(
-        &mut self,
-        prompt: Option<PromptKind>,
-        check: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let header = prompt
-            .map(Self::request)
-            .or_else(|| check.then_some((Mark::Working, "Agent busy. Message not sent.")));
+    pub(crate) fn inline(&mut self, prompt: Option<PromptKind>, cx: &mut Context<Self>) {
+        let header = prompt.map(Self::request);
         if self.inline != header {
             self.inline = header;
             if header.is_some() {
@@ -256,24 +245,9 @@ impl Terminal {
             .when(!active, |d| {
                 d.cursor_pointer()
                     .hover(|d| d.bg(p.fill_hover))
-                    .child(div().t12().child(if symbol == Mark::Working {
-                        "Focus terminal"
-                    } else {
-                        "Focus"
-                    }))
+                    .child(div().t12().child("Focus"))
                     .child(keycap_exact(key_of(Command::NextNeedsYou, cx), cx))
                     .on_click(cx.listener(|this, _, window, cx| this.focus.focus(window, cx)))
-            })
-            .when(symbol == Mark::Working, |d| {
-                d.child(
-                    action("hide terminal check", Look::Ghost, cx)
-                        .debug_selector(|| "hide terminal check".into())
-                        .child("Hide")
-                        .on_click(cx.listener(|_, _, _, cx| {
-                            cx.stop_propagation();
-                            cx.emit(HideCheck);
-                        })),
-                )
             })
     }
 
@@ -305,7 +279,7 @@ impl Terminal {
         // The prompt notification can arrive before its frame. Resizing the hidden
         // grid in between makes the CLI shorten its options to fit the card.
         if !self.active
-            && self.inline.is_some_and(|(mark, _)| mark != Mark::Working)
+            && self.inline.is_some()
             && self.screen.frame.dialog.is_none()
             && self.state == State::Up
         {

@@ -23,6 +23,8 @@ struct Working {
     interactive: Option<Interactive>,
     #[serde(default)]
     switched: Option<interactive::Claim>,
+    #[serde(default)]
+    terminal_followups: bool,
     begun: bool,
     #[serde(default)]
     history: Option<String>,
@@ -84,6 +86,7 @@ impl Core {
                 agent,
                 interactive: run.live.interactive,
                 switched: run.switched,
+                terminal_followups: run.terminal_followups,
                 begun: run.begun,
                 history: run.history,
                 send_after_reload: run.send_after_reload,
@@ -117,6 +120,7 @@ impl Core {
             let mut run = run.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
             run.live.interactive = was.interactive;
             run.switched = was.switched;
+            run.terminal_followups = was.terminal_followups;
             run.process = if was.interactive.is_some() {
                 Process::Interactive
             } else {

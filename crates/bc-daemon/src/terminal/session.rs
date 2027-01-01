@@ -802,7 +802,7 @@ impl Session {
             }
             tokio::select! {
                 biased;
-                Some(command) = commands.recv() => self.obey(command, &terminals.pictures),
+                Some(command) = commands.recv() => self.obey(command, terminals, id).await,
                 status = shell.process.wait() => {
                     if let Ok(status) = status && !status.success() {
                         self.failure = Some(format!("The agent exited with {status}."));
@@ -940,7 +940,7 @@ impl Session {
     }
 
     /// Dropping a caller tells it that what it wants is gone.
-    fn obey(&mut self, command: Command, pictures: &Pictures) {
+    async fn obey(&mut self, command: Command, terminals: &Terminals, id: ThreadId) {
         let (caller, call) = match command {
             Command::Call(caller, call) => (caller, call),
             Command::Native(caller) => {
@@ -1028,10 +1028,15 @@ impl Session {
                         "Wait for the agent to receive the first message.",
                     )));
                 }
-                match agent.submit(prompt, self.emulator.mode(), pictures) {
+                match agent.submit(prompt.clone(), self.emulator.mode(), &terminals.pictures) {
                     Ok(bytes) => {
                         self.used = true;
                         self.input.extend(bytes);
+                        if !prompt.text.starts_with('/') {
+                            let news = News::Submitted(client, prompt);
+                            let event = Input::Interactive(id, agent.instance, news);
+                            let _ = terminals.hub.send(event.into()).await;
+                        }
                         Reply::Done
                     }
                     Err(why) => return caller.reply(Err(why)),

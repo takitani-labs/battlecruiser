@@ -3,7 +3,6 @@
 
 use super::{Call, State, Terminal, inks};
 use crate::keys;
-use crate::marks::Mark;
 use crate::theme::{CONTROL, GUTTER, Themed as _, Type as _};
 use crate::widgets::{Look, action, button, icon, keycap, keycap_on_primary};
 use bc_proto::RequestId;
@@ -103,8 +102,7 @@ impl Terminal {
     }
 
     pub(super) fn dialog(&self) -> Option<RequestId> {
-        let (mark, _) = self.inline?;
-        if mark == Mark::Working || self.state != State::Up {
+        if self.inline.is_none() || self.state != State::Up {
             return None;
         }
         self.screen.frame.dialog

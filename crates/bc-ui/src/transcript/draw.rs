@@ -409,6 +409,11 @@ impl Draw<'_, '_> {
                 .when(first, |d| d.border_t_1())
                 .when(last, |d| d.border_b_1());
             if first && let Key::Pending(request, _) = key {
+                let interactive = self
+                    .view
+                    .conversation()
+                    .and_then(|t| t.read(cx).transcript())
+                    .is_some_and(|t| t.live.interactive.is_some());
                 let label = match state {
                     PendingState::Waiting => "Waiting to be read",
                     PendingState::NotSent => "Not sent",
@@ -426,17 +431,19 @@ impl Draw<'_, '_> {
                         .gap(px(12.))
                         .read12()
                         .child(label)
-                        .child(
-                            div()
-                                .id("take-back")
-                                .text_color(p.text)
-                                .underline()
-                                .hover(|s| s.text_color(p.text_2))
-                                .child("Take back")
-                                .on_click(cx.listener(move |_, _, _, cx| {
-                                    cx.emit(TranscriptEvent::TakeBack(request))
-                                })),
-                        ),
+                        .when(!interactive || state == PendingState::NotSent, |d| {
+                            d.child(
+                                div()
+                                    .id("take-back")
+                                    .text_color(p.text)
+                                    .underline()
+                                    .hover(|s| s.text_color(p.text_2))
+                                    .child("Take back")
+                                    .on_click(cx.listener(move |_, _, _, cx| {
+                                        cx.emit(TranscriptEvent::TakeBack(request))
+                                    })),
+                            )
+                        }),
                 );
             }
         } else {

@@ -90,6 +90,59 @@ fn a_first_prompt_waits_for_the_interactive_record_and_cannot_be_sent_twice() {
 }
 
 #[test]
+fn hybrid_followups_wait_for_the_cli_across_turns_and_reload_without_a_second_send() {
+    let mut c = with_engine("codex");
+    c.ok(first_in_terminal());
+    let instance = c.active[&T].live.interactive.unwrap().instance;
+    let news = |event| Input::Interactive(T, instance, event);
+    let user = |key, prompt| Event::Item {
+        key: Key(key),
+        parent: None,
+        status: Status::Done,
+        content: Content::User(prompt),
+        parts: None,
+    };
+    let first = c.current().live.pending[0].prompt.clone();
+    c.apply(news(News::Ready));
+    c.apply(news(News::Records(vec![begin(), user(1, first)])));
+    for text in ["also check this", "one more"] {
+        let out = c.apply(news(News::Submitted(1, text.into())));
+        assert!(
+            !out.iter()
+                .any(|o| matches!(o, Out::Start(..) | Out::Interact(..) | Out::Control(..)))
+        );
+    }
+    let pending = c.current().live.pending;
+    assert_eq!(pending.len(), 2);
+    c.make_way("/next".into());
+    c.apply(news(News::Left));
+    let data = serde_json::to_vec(&c.kept().unwrap().1).unwrap();
+    let kept = serde_json::from_slice(&data).unwrap();
+    let mut c = Core::take_over(c.db, "/next".into(), c.now, kept).unwrap();
+    c.apply(news(News::Records(vec![end()])));
+    assert_eq!(c.current().live.pending, pending);
+    for (i, p) in pending.iter().enumerate() {
+        c.apply(news(News::Records(vec![
+            begin(),
+            user(2 + i as u64, p.prompt.clone()),
+            end(),
+        ])));
+        let t = c.current();
+        assert_eq!(t.live.pending, pending[i + 1..]);
+        assert_eq!(
+            t.page
+                .items
+                .iter()
+                .filter(
+                    |item| matches!(&item.content, Content::User(prompt) if prompt == &p.prompt)
+                )
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
 fn finishing_without_a_matching_record_never_retries_the_first_message() {
     let mut c = claude();
     c.ok(first_in_terminal());

@@ -333,6 +333,8 @@ struct Run {
     process: Process,
     /// The session the CLI switched to, which must never be imported into this thread.
     switched: Option<interactive::Claim>,
+    /// The terminal's remaining messages were sent during the current turn.
+    terminal_followups: bool,
     closing: Option<Token>,
     /// The current session's advertised commands, if it sent any.
     commands: Option<(AccountId, Vec<SlashCommand>)>,
@@ -543,6 +545,7 @@ impl Core {
                 if let Some(old) = old {
                     restored.live.interactive = old.live.interactive;
                     restored.switched = old.switched;
+                    restored.terminal_followups = old.terminal_followups;
                     restored.streaming = old.streaming;
                     restored.hidden = old.hidden;
                     restored.back = old.back;

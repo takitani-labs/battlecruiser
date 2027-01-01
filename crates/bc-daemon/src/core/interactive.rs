@@ -12,6 +12,7 @@ pub enum News {
     Switched(Option<Claim>),
     Ready,
     Prompt(Option<terminal::PromptKind>),
+    Submitted(Client, Prompt),
     FirstFailed(String),
     Reconnected(String),
     RecoveredStart,
@@ -135,6 +136,17 @@ impl Core {
                     if let Some(owner) = &mut r.live.interactive {
                         owner.prompt = prompt;
                         r.changed();
+                    }
+                }
+                News::Submitted(client, prompt) => {
+                    if r.process == Process::Interactive && r.begun && r.turn.is_some()
+                        && owner.is_some_and(|o| !o.detached)
+                    {
+                        // The CLI already owns this input. Track it until the journal echoes it.
+                        if r.waiting().next().is_none() {
+                            r.terminal_followups = true;
+                        }
+                        r.send(c, client, RequestId::new_v4(), prompt)?;
                     }
                 }
                 News::Ready => {
@@ -365,12 +377,13 @@ impl Run {
                 })
                 .map(|p| p.request);
             if let Some(request) = first {
+                self.terminal_followups = true;
                 return self.resolve(c, request, true);
             }
         }
         // A CLI may rewrite the prompt or handle a slash command without echoing it.
         // Never deliver an unmatched first message again when the next turn starts.
-        if matches!(event, Event::TurnEnded(_)) {
+        if matches!(event, Event::TurnEnded(_)) && !std::mem::take(&mut self.terminal_followups) {
             let pending = self
                 .live
                 .pending
@@ -460,6 +473,7 @@ impl Run {
     }
 
     pub(super) fn claim_terminal(&mut self) {
+        self.terminal_followups = false;
         self.live.interactive = Some(Interactive {
             instance: RequestId::new_v4(),
             ready: false,
