@@ -12,11 +12,13 @@ mod select;
 use super::*;
 use crate::format::counted;
 use crate::keys::{self, CopyText, context};
+use crate::marks::{Mark, mark};
+use crate::shortcuts::{Command, key_of};
 use crate::store::{Link, StoreEvent};
 use crate::theme::{GUTTER, LOW, Themed as _};
-use crate::widgets::{Look, Type as _, action, icon, keycap, keycap_on_primary};
+use crate::widgets::{Look, Type as _, action, icon, keycap, keycap_exact, keycap_on_primary};
 use bc_proto::ThreadId;
-use bc_proto::terminal::{Call, Colors, Cursor, Row, Screen};
+use bc_proto::terminal::{Call, Colors, Cursor, PromptKind, Row, Screen};
 use gpui::{
     AnyElement, InteractiveElement as _, IntoElement, KeyContext, MouseButton, ParentElement as _,
     Point, StatefulInteractiveElement as _, Task, div, prelude::FluentBuilder as _, px,
@@ -56,9 +58,14 @@ enum State {
     Failed(String),
 }
 
+pub(crate) struct HideCheck;
+
+impl gpui::EventEmitter<HideCheck> for Terminal {}
+
 pub struct Terminal {
     id: ThreadId,
     pub(crate) instance: Option<bc_proto::RequestId>,
+    inline: Option<(Mark, &'static str)>,
     store: Entity<Store>,
     focus: FocusHandle,
     /// As the daemon knows it.
@@ -104,6 +111,7 @@ impl View for Terminal {
         Self {
             id: thread.read(cx).thread(),
             instance: None,
+            inline: None,
             store,
             focus: cx.focus_handle(),
             active: false,
@@ -185,6 +193,90 @@ impl Focusable for Terminal {
 }
 
 impl Terminal {
+    pub(crate) fn inline(
+        &mut self,
+        prompt: Option<PromptKind>,
+        check: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let header = prompt
+            .map(Self::request)
+            .or_else(|| check.then_some((Mark::Working, "Agent busy. Message not sent.")));
+        if self.inline != header {
+            self.inline = header;
+            if header.is_some() {
+                self.place.change(|place| place.go_to_end());
+                self.selection = None;
+            }
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn request(kind: PromptKind) -> (Mark, &'static str) {
+        match kind {
+            PromptKind::Permission => (Mark::Approval, "Permission requested"),
+            PromptKind::Question => (Mark::Question, "Answer requested"),
+            PromptKind::Auth => (Mark::Question, "Sign in required"),
+        }
+    }
+
+    fn heading(
+        &self,
+        (symbol, label): (Mark, &'static str),
+        active: bool,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        let p = cx.palette();
+        div()
+            .id("terminal-request")
+            .debug_selector(|| "terminal request".into())
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .h(px(LOW + 4.))
+            .px(px(10.))
+            .bg(p.raised)
+            .child(mark(symbol, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .cut()
+                    .text_color(symbol.color(p))
+                    .child(label),
+            )
+            .when(!active, |d| {
+                d.cursor_pointer()
+                    .hover(|d| d.bg(p.fill_hover))
+                    .child(div().t12().child(if symbol == Mark::Working {
+                        "Focus terminal"
+                    } else {
+                        "Click to respond"
+                    }))
+                    .child(keycap_exact(key_of(Command::NextNeedsYou, cx), cx))
+                    .on_click(cx.listener(|this, _, window, cx| this.focus.focus(window, cx)))
+            })
+            .when(active && symbol != Mark::Working, |d| {
+                d.child(
+                    div()
+                        .t12()
+                        .text_color(p.text_2)
+                        .child("Use the keyboard to respond"),
+                )
+            })
+            .when(symbol == Mark::Working, |d| {
+                d.child(
+                    action("hide terminal check", Look::Ghost, cx)
+                        .debug_selector(|| "hide terminal check".into())
+                        .child("Hide")
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            cx.stop_propagation();
+                            cx.emit(HideCheck);
+                        })),
+                )
+            })
+    }
+
     /// Keys go to a shell.
     fn is_live(&self) -> bool {
         matches!(self.state, State::Up | State::Starting)
@@ -392,7 +484,7 @@ impl Terminal {
 }
 
 impl Render for Terminal {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.load(cx);
         let mut own = KeyContext::default();
         own.add(context::SCREEN);
@@ -440,8 +532,17 @@ impl Render for Terminal {
                     this.start(window, cx);
                 }
             }))
+            .when_some(self.inline, |d, header| {
+                let active = self.is_active(window);
+                let p = cx.palette();
+                d.border_1()
+                    .border_color(if active { p.focus } else { header.0.color(p) })
+                    .rounded(px(crate::theme::CARD))
+                    .overflow_hidden()
+                    .child(self.heading(header, active, cx))
+            })
             .child(screen)
-            .child(self.bar(cx))
+            .when(self.inline.is_none(), |d| d.child(self.bar(cx)))
     }
 }
 

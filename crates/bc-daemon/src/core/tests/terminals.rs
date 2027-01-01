@@ -128,6 +128,27 @@ fn a_failed_first_paste_can_be_taken_back_without_leaving_hybrid() {
 }
 
 #[test]
+fn terminal_dialogs_need_attention_but_have_no_native_answer() {
+    use terminal::PromptKind::*;
+    let mut c = with_engine("codex");
+    c.ok(interact(Place::NewIn(P)));
+    let instance = c.active[&T].live.interactive.unwrap().instance;
+    let news = |event| Input::Interactive(T, instance, event);
+    c.apply(news(News::Ready));
+    for (prompt, state) in [(Permission, State::Approval), (Question, State::Question)] {
+        c.apply(news(News::Prompt(Some(prompt))));
+        assert_eq!(c.row().state, state);
+        assert!(c.active[&T].working());
+        assert!(c.current().live.asks.is_empty());
+        c.apply(Input::Interactive(T, req(99), News::Prompt(None)));
+        assert_eq!(c.row().state, state);
+    }
+    c.apply(news(News::Prompt(None)));
+    assert!(!c.active[&T].working());
+    assert_eq!(c.row().state, State::Idle);
+}
+
+#[test]
 fn recovering_an_empty_antigravity_terminal_leaves_the_first_prompt_for_the_user() {
     let mut c = with_engine("antigravity");
     c.ok(first_in_terminal());

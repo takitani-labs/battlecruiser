@@ -6,6 +6,15 @@ use serde::{Deserialize, Serialize};
 /// In one answer. More than this could be too long for the socket.
 pub const MAX_LINES: u64 = 500;
 
+/// The CLI owns the dialog and its answer. Only the terminal has the choices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PromptKind {
+    Permission,
+    Question,
+    Auth,
+}
+
 /// Each thread has one shell at most, and all clients share it. The comment names what a successful call gets. `Gone`
 /// says that there is no shell, that the client has not opened this one, or that the terminal is turned off.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

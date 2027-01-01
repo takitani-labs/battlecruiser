@@ -23,6 +23,8 @@ const MAX_SIDE: u16 = 1_000;
 const MAX_MARKS: usize = 16;
 /// The asides that get an answer: which colours text and ground have.
 const QUESTIONS: [&[u8]; 2] = [b"10;?", b"11;?"];
+const PROGRAM_STATUS: &[u8] = b"7501;";
+const STATUS_LIMIT: usize = 80;
 const BELL: u8 = 0x07;
 const CANCEL: u8 = 0x18;
 const SUBSTITUTE: u8 = 0x1a;
@@ -34,7 +36,7 @@ pub struct Emulator {
     parser: Processor,
     answers: Answers,
     reading: Reading,
-    /// The beginning of one, enough to know a question.
+    /// Just the prefix, except for bounded program status reports.
     aside: Vec<u8>,
     /// What is not parsed yet: the beginning of a character. The parser loses others when it gets one in two pieces.
     unread: Vec<u8>,
@@ -131,7 +133,11 @@ impl Emulator {
 
     /// Returns what the program gets for it.
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
-        self.leave_out(bytes);
+        self.feed_with_status(bytes, &mut |_| {})
+    }
+
+    pub fn feed_with_status(&mut self, bytes: &[u8], status: &mut dyn FnMut(&[u8])) -> Vec<u8> {
+        self.leave_out(bytes, status);
         let bytes = std::mem::take(&mut self.unread);
         let mut rest = &bytes[..];
         while let (chunk @ [_, ..], after) = rest.split_at(whole(&rest[..rest.len().min(CHUNK)])) {
@@ -144,7 +150,7 @@ impl Emulator {
     }
 
     /// Asides do not reach the parser. It would keep all of one, however long, and the terminal copies of it.
-    fn leave_out(&mut self, mut bytes: &[u8]) {
+    fn leave_out(&mut self, mut bytes: &[u8], status: &mut dyn FnMut(&[u8])) {
         loop {
             if self.reading == Reading::Text {
                 let text = bytes.iter().position(|byte| *byte == ESCAPE);
@@ -157,7 +163,7 @@ impl Emulator {
             };
             bytes = after;
             if self.reading == Reading::Aside {
-                self.aside(byte);
+                self.aside(byte, status);
             }
             let (reading, kept) = match (self.reading, byte) {
                 (_, ESCAPE) => (Reading::Escape, Some(ESCAPE)),
@@ -176,19 +182,26 @@ impl Emulator {
     }
 
     /// `next` is of the aside that we are in, or ends it.
-    fn aside(&mut self, next: u8) {
-        let asks = QUESTIONS.contains(&&self.aside[..]);
+    fn aside(&mut self, next: u8, status: &mut dyn FnMut(&[u8])) {
         match next {
             BELL | ESCAPE => {
-                if asks {
+                if QUESTIONS.contains(&&self.aside[..]) {
                     self.unread.extend(b"\x1b]");
                     self.unread.extend(&self.aside);
                     self.unread.extend((next == BELL).then_some(BELL));
+                } else if self.aside.len() <= STATUS_LIMIT
+                    && let Some(payload) = self.aside.strip_prefix(PROGRAM_STATUS)
+                {
+                    status(payload);
                 }
                 self.aside.clear();
             }
             CANCEL | SUBSTITUTE => self.aside.clear(),
-            _ if self.aside.len() <= QUESTIONS[0].len() => self.aside.push(next),
+            _ if self.aside.len() < PROGRAM_STATUS.len()
+                || self.aside.len() <= STATUS_LIMIT && self.aside.starts_with(PROGRAM_STATUS) =>
+            {
+                self.aside.push(next)
+            }
             _ => {}
         }
     }

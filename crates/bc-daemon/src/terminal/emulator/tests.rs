@@ -14,6 +14,23 @@ fn texts(rows: &[Row]) -> Vec<String> {
     rows.iter().map(text).collect()
 }
 
+#[test]
+fn program_status_is_bounded_and_separate_from_screen_text() {
+    let mut e = emulator(80, 2);
+    let mut seen = vec![];
+    let mut report = |status: &[u8]| seen.push(status.to_vec());
+    let bytes = b"text\x1b]7501;one\x1b\\\x1b]7501;two\x07\x1b]7501;cancel\x18\x1b]0;title\x07";
+    for chunk in bytes.chunks(1) {
+        assert!(e.feed_with_status(chunk, &mut report).is_empty());
+    }
+    e.feed_with_status(b"\x1b]7501;", &mut report);
+    e.feed_with_status(&[b'x'; 100_000], &mut report);
+    assert!(e.aside.len() <= STATUS_LIMIT + 1);
+    e.feed_with_status(b"\x07!", &mut report);
+    assert_eq!(seen, [b"one", b"two"]);
+    assert_eq!(text(&e.screen().rows[0]), "text!");
+}
+
 /// All of it, in as many answers as that takes.
 fn scrollback(emulator: &Emulator) -> Lines {
     let mut all = emulator.lines(0, u64::MAX);

@@ -321,7 +321,7 @@ fn commands_list_skills_in_the_project_without_starting_a_turn() {
 
 #[test]
 fn switching_codex_to_native_resumes_the_pty_rollout_on_the_selected_account() {
-    use bc_proto::terminal::{Call as Pty, Size};
+    use bc_proto::terminal::{Call as Pty, Input, PromptKind, Size};
     use std::os::unix::fs::PermissionsExt as _;
 
     let mut home = Home::new("");
@@ -343,7 +343,10 @@ echo "{\"type\":\"session_meta\",\"payload\":{\"id\":\"SESSION\",\"timestamp\":\
 echo '{"type":"event_msg","payload":{"type":"task_started"}}' >&3
 echo '{"type":"event_msg","payload":{"type":"user_message","message":"m1"}}' >&3
 echo '{"type":"response_item","payload":{"type":"function_call","call_id":"c","name":"read","arguments":"{}"}}' >&3
-while [ ! -f finish ]; do sleep 0.05; done
+printf '\033]7501;state=blocked:app=codex:kind=permission\033\\'
+read -r answer
+test "$answer" = 4
+printf '\033]7501;state=working:app=codex\033\\'
 echo '{"type":"response_item","payload":{"type":"function_call_output","call_id":"c","output":"value"}}' >&3
 echo '{"type":"event_msg","payload":{"type":"agent_message","message":"One."}}' >&3
 echo '{"type":"event_msg","payload":{"type":"task_complete"}}' >&3
@@ -370,13 +373,18 @@ exec sleep 60
             .items
             .iter()
             .any(|i| matches!(i.content, Content::Tool(_)))
+            && t.live
+                .interactive
+                .is_some_and(|o| o.prompt == Some(PromptKind::Permission))
             || t.live.interactive.is_none()
     });
     assert_eq!(said(&t), ["m1"], "{t:?}");
     let instance = t.live.interactive.unwrap().instance;
     let daemon = std::path::Path::new(DAEMON);
     let mut w = home.hand_over(daemon, daemon);
-    assert_eq!(w.open(T).live.interactive.unwrap().instance, instance);
+    let owner = w.open(T).live.interactive.unwrap();
+    assert_eq!(owner.instance, instance);
+    assert_eq!(owner.prompt, Some(PromptKind::Permission));
     w.call(Call::AgentTerminal {
         instance,
         call: Pty::Show(Size {
@@ -390,9 +398,23 @@ exec sleep 60
             .code,
         ErrorCode::Busy
     );
-    home.gate("finish");
+    assert_eq!(
+        w.result(Call::AgentTerminal {
+            instance,
+            call: Pty::Submit("keep this draft".into()),
+        })
+        .unwrap_err()
+        .code,
+        ErrorCode::Busy
+    );
+    w.call(Call::AgentTerminal {
+        instance,
+        call: Pty::Input(Input::Text("4\r".into())),
+    });
     let mut t = w.open(T);
-    w.fold(&mut t, |t| t.page.turns[0].end.is_some());
+    w.fold(&mut t, |t| {
+        t.page.turns[0].end.is_some() && t.live.interactive.is_some_and(|o| o.prompt.is_none())
+    });
     assert_eq!(said(&t), ["m1", "One."]);
     assert_eq!(
         t.page

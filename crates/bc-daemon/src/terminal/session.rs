@@ -12,7 +12,7 @@ use alacritty_terminal::term::TermMode;
 use bc_engine::{Event, Launch};
 use bc_engine_claude::Claude;
 use bc_engine_codex::Codex;
-use bc_proto::terminal::{Call, Input as KeyInput, Key, Screen, Size, Update};
+use bc_proto::terminal::{Call, Input as KeyInput, Key, PromptKind, Screen, Size, Update};
 use bc_proto::{CallError, ErrorCode, Reply, ThreadId};
 use bc_proto::{Prompt, RequestId};
 use serde::{Deserialize, Serialize};
@@ -200,12 +200,22 @@ impl InputState {
 }
 
 impl Follow {
+    fn prompt(&self) -> Option<PromptKind> {
+        match &self.journal {
+            Journal::Codex(journal) => journal.prompt(),
+            _ => None,
+        }
+    }
+
     fn submit(
         &mut self,
         prompt: Prompt,
         mode: TermMode,
         pictures: &Pictures,
     ) -> Result<Vec<u8>, CallError> {
+        if self.prompt().is_some() {
+            return Err(busy("Answer the agent's request before sending a message."));
+        }
         if self.detached
             || self.switching
             || self.keys.draft
@@ -686,6 +696,7 @@ impl Session {
         let mut buf = vec![0; READ];
         let mut poll = Instant::now() + LOOK;
         let first_deadline = Instant::now() + Duration::from_secs(15);
+        let mut prompt = self.agent.as_deref().and_then(Follow::prompt);
         while !self.ended {
             if let Some(departure) = self.returning.take() {
                 let (client, restart) = match &departure {
@@ -737,7 +748,8 @@ impl Session {
             if let Some(agent) = &mut self.agent
                 && agent.first.is_some()
             {
-                let ready = self.emulator.mode().contains(TermMode::BRACKETED_PASTE);
+                let ready =
+                    prompt.is_none() && self.emulator.mode().contains(TermMode::BRACKETED_PASTE);
                 let interrupted = self.used || agent.detached || agent.switching;
                 if (ready || interrupted || Instant::now() >= first_deadline)
                     && let Some(prompt) = agent.first.take()
@@ -811,10 +823,17 @@ impl Session {
                     }
                 }
             }
-        }
-        if self.leaves {
-            // A program writes an escape sequence as a whole, so this ends between two.
-            self.rest(&wire, &mut buf).await;
+            if self.leaves {
+                // Report any final change of dialog before handing over the terminal.
+                self.rest(&wire, &mut buf).await;
+            }
+            if let Some(agent) = &self.agent
+                && prompt != agent.prompt()
+            {
+                prompt = agent.prompt();
+                let change = Input::Interactive(id, agent.instance, News::Prompt(prompt));
+                let _ = hub.send(change.into()).await;
+            }
         }
         self.release();
         Ok(())
@@ -833,7 +852,12 @@ impl Session {
     }
 
     fn show(&mut self, bytes: &[u8]) {
-        let answers = self.emulator.feed(bytes);
+        let answers = match self.agent.as_mut().map(|agent| &mut agent.journal) {
+            Some(Journal::Codex(journal)) => self.emulator.feed_with_status(bytes, &mut |status| {
+                journal.program_status(status);
+            }),
+            _ => self.emulator.feed(bytes),
+        };
         self.changed(answers);
     }
 
@@ -992,7 +1016,12 @@ impl Session {
                         .agent
                         .as_ref()
                         .is_some_and(|a| matches!(a.journal, Journal::Claude(_)));
-                if let Some(agent) = &mut self.agent {
+                // A dialog answer is neither a draft nor a submitted chat message.
+                let dialog = self
+                    .agent
+                    .as_ref()
+                    .is_some_and(|agent| agent.prompt().is_some());
+                if !dialog && let Some(agent) = &mut self.agent {
                     agent.keys.typed(&input);
                 }
                 let focus = matches!(input, KeyInput::Focus(_));
@@ -1001,7 +1030,7 @@ impl Session {
                 } else {
                     keys::bytes(input, self.emulator.mode())
                 };
-                self.used |= !focus && !bytes.is_empty();
+                self.used |= !dialog && !focus && !bytes.is_empty();
                 self.input.extend(bytes);
                 Reply::Done
             }

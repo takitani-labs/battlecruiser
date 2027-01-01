@@ -25,6 +25,7 @@ fn claude_terminal_and_split_share_a_view_and_keep_the_draft(cx: &mut TestAppCon
             ready: true,
             detached: false,
             recorded: false,
+            prompt: None,
         }),
         ..Default::default()
     });
@@ -202,6 +203,7 @@ fn opening_split_moves_the_pane_to_the_new_thread_without_sending_the_project_dr
                 ready: true,
                 detached: false,
                 recorded: false,
+                prompt: None,
             }),
             ..Default::default()
         },
@@ -272,6 +274,7 @@ fn terminal_live() -> Live {
             ready: true,
             detached: false,
             recorded: false,
+            prompt: None,
         }),
         ..Default::default()
     }
@@ -466,9 +469,19 @@ fn hybrid_keeps_one_terminal_and_sends_only_on_enter(cx: &mut TestAppContext) {
     let mut busy = live.clone();
     busy.activity = bc_proto::Activity::Working;
     ui.live(busy);
+    assert!(ui.cx.debug_bounds("screen").is_none());
     ui.keys("enter");
     assert!(!ui.update(|p, _, _| p.current().unwrap().submitting));
+    assert!(ui.cx.debug_bounds("terminal request").is_some());
+    assert!(ui.focused());
+    assert_eq!(ui.text(), "a\nb");
+    ui.click("hide terminal check");
+    assert!(ui.cx.debug_bounds("screen").is_none());
+    assert!(ui.focused());
+    ui.keys("enter");
+    assert!(ui.cx.debug_bounds("terminal request").is_some());
     ui.live(live);
+    assert!(ui.cx.debug_bounds("screen").is_none());
     ui.keys("enter");
     let id = submit(&mut ui);
     ui.error(id, ErrorCode::Busy);

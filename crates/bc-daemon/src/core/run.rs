@@ -78,7 +78,13 @@ impl Run {
     }
 
     pub(super) fn working(&self) -> bool {
-        self.turn.is_some() || !self.live.asks.is_empty() || !self.background.is_empty()
+        self.turn.is_some()
+            || !self.live.asks.is_empty()
+            || self
+                .live
+                .interactive
+                .is_some_and(|owner| owner.prompt.is_some())
+            || !self.background.is_empty()
     }
 
     pub(super) fn idle(&self) -> bool {
@@ -86,6 +92,12 @@ impl Run {
     }
 
     pub(super) fn state(&self) -> State {
+        if let Some(prompt) = self.live.interactive.and_then(|owner| owner.prompt) {
+            return match prompt {
+                terminal::PromptKind::Permission => State::Approval,
+                terminal::PromptKind::Question | terminal::PromptKind::Auth => State::Question,
+            };
+        }
         if self
             .live
             .asks

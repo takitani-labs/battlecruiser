@@ -64,11 +64,58 @@ fn in_hybrid(cx: &mut TestAppContext) -> (Fixture, &mut VisualTestContext, bc_pr
         ready: true,
         detached: false,
         recorded: true,
+        prompt: None,
     });
     let live = t.live.clone();
     app.opened(ThreadId(1), t, cx);
     refresh(cx);
     (app, cx, live)
+}
+
+#[gpui::test]
+fn hybrid_shows_the_dialog_without_giving_it_the_composers_enter(cx: &mut TestAppContext) {
+    use bc_proto::terminal::{Call as Pty, Input, PromptKind};
+    let (app, cx, mut live) = in_hybrid(cx);
+    key(cx, "a b");
+    for (kind, label) in [
+        (PromptKind::Permission, "Permission requested"),
+        (PromptKind::Question, "Answer requested"),
+        (PromptKind::Auth, "Sign in required"),
+    ] {
+        live.interactive.as_mut().unwrap().prompt = Some(kind);
+        app.live(live.clone(), cx);
+        refresh(cx);
+        bounds(cx, label);
+        bounds(cx, "transcript");
+        assert!(bounds(cx, "screen").bottom() <= bounds(cx, "composer").top());
+        focused(cx, context::COMPOSER);
+        key(cx, "enter");
+        focused(cx, context::COMPOSER);
+        assert_eq!(app.draft(cx), "ab");
+        if kind == PromptKind::Permission {
+            key(cx, "ctrl-j");
+        } else {
+            click_on(cx, "terminal request");
+        }
+        focused(cx, context::SCREEN);
+        live.interactive.as_mut().unwrap().prompt = None;
+        app.live(live.clone(), cx);
+        refresh(cx);
+        focused(cx, context::COMPOSER);
+        assert!(cx.debug_bounds("screen").is_none());
+        assert_eq!(app.draft(cx), "ab");
+    }
+    let mut shown = 0;
+    while !app.sent.is_empty() {
+        if let Call::AgentTerminal { call, .. } = next_call(&app.sent).1 {
+            match call {
+                Pty::Show(_) => shown += 1,
+                Pty::Input(Input::Focus(_)) | Pty::Resize(_) | Pty::Colors(_) => {}
+                other => panic!("unexpected terminal input {other:?}"),
+            }
+        }
+    }
+    assert_eq!(shown, 1);
 }
 
 #[gpui::test]

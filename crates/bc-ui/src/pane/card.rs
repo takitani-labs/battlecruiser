@@ -199,6 +199,9 @@ impl Pane {
         }
         let awaiting = std::mem::take(&mut self.awaiting);
         if oldest.is_none() && local.card.is_none() {
+            if awaiting && self.field.focus_handle(cx).is_focused(window) {
+                self.go_to_ask(window, cx);
+            }
             return;
         }
         let old = local.card.take();
@@ -238,6 +241,14 @@ impl Pane {
     }
 
     pub fn go_to_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if (self.checking_terminal || self.owner(cx).is_some_and(|o| o.prompt.is_some()))
+            && let Some(terminal) = &self.terminal
+            && !terminal.focus_handle(cx).is_focused(window)
+        {
+            self.menu = None;
+            terminal.focus_handle(cx).focus(window, cx);
+            return true;
+        }
         if self.current().is_none_or(|s| s.card.is_none())
             || self.card_focus.contains_focused(window, cx)
         {

@@ -590,6 +590,27 @@ impl Render for Pane {
                                     .child(transcript)
                                     .child(rail),
                             )
+                            .when(owner.prompt.is_some() || self.checking_terminal, |d| {
+                                d.child(
+                                    div()
+                                        .w_full()
+                                        .flex()
+                                        .justify_center()
+                                        .px(px(16.))
+                                        .pt(px(8.))
+                                        .h(px(crate::theme::code_line() * 16. + LOW + 20.))
+                                        .max_h(gpui::relative(0.55))
+                                        .min_h_0()
+                                        .child(
+                                            div()
+                                                .w_full()
+                                                .max_w(px(width))
+                                                .h_full()
+                                                .min_w_0()
+                                                .children(self.terminal.clone()),
+                                        ),
+                                )
+                            })
                             .child(self.deck(window, cx));
                     }
                     let history = div()

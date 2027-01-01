@@ -55,6 +55,30 @@ fn reload(journal: &Journal) -> Journal {
     serde_json::from_slice(&serde_json::to_vec(journal).unwrap()).unwrap()
 }
 
+#[test]
+fn terminal_dialogs_survive_reload_and_clear_independently() {
+    use bc_proto::terminal::PromptKind::*;
+    let person = tempdir().unwrap();
+    let (_, mut journal) = Codex::interactive(spec(person.path())).unwrap();
+    let mut old = serde_json::to_value(&journal).unwrap();
+    old.as_object_mut().unwrap().remove("dialogs");
+    journal = serde_json::from_value(old).unwrap();
+    assert_eq!(journal.prompt(), None);
+    journal.program_status(b"state=blocked:app=codex:kind=question");
+    journal.program_status(b"state=blocked:app=codex:kind=permission:id=startup/hooks");
+    let mut journal = reload(&journal);
+    assert_eq!(journal.prompt(), Some(Permission));
+    journal.program_status(b"state=clear:id=startup/hooks");
+    assert_eq!(journal.prompt(), Some(Question));
+    journal.program_status(b"state=working:app=codex");
+    assert_eq!(journal.prompt(), None);
+    journal.program_status(b"state=blocked:app=codex:kind=auth");
+    journal.program_status(b"state=idle:app=other");
+    assert_eq!(journal.prompt(), Some(Auth));
+    journal.program_status(b"state=clear");
+    assert_eq!(journal.prompt(), None);
+}
+
 fn poll(journal: &mut Journal, last: bool) -> Vec<Event> {
     let mut events = Vec::new();
     let pid = if last { -1 } else { std::process::id() as i32 };

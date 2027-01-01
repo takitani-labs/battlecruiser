@@ -11,6 +11,7 @@ pub struct Claim {
 pub enum News {
     Switched(Option<Claim>),
     Ready,
+    Prompt(Option<terminal::PromptKind>),
     FirstFailed(String),
     Reconnected(String),
     RecoveredStart,
@@ -128,6 +129,12 @@ impl Core {
                         r.resolve(c, request, false)?;
                         r.end_unbegun(c)?;
                         r.insert(c, Content::Notice(Notice::Said {warning: true, text}), None)?;
+                    }
+                }
+                News::Prompt(prompt) => {
+                    if let Some(owner) = &mut r.live.interactive {
+                        owner.prompt = prompt;
+                        r.changed();
                     }
                 }
                 News::Ready => {
@@ -458,6 +465,7 @@ impl Run {
             ready: false,
             detached: false,
             recorded: false,
+            prompt: None,
         });
         self.changed();
     }

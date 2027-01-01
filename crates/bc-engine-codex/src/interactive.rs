@@ -2,7 +2,7 @@
 
 use crate::{launch::conversation, outside::Rollout, past, string};
 use bc_engine::{Cx, Event, Reader, Spec, database, frame, rows::Paths, system, var};
-use bc_proto::{Millis, RequestId};
+use bc_proto::{Millis, RequestId, terminal::PromptKind};
 use rusqlite::OptionalExtension as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -34,6 +34,42 @@ pub struct Journal {
     owned: bool,
     sent: bool,
     reader: Rollout,
+    #[serde(default)]
+    dialogs: Dialogs,
+}
+
+// Codex reports the chat and its startup dialog independently over OSC 7501.
+#[derive(Default, Serialize, Deserialize)]
+struct Dialogs {
+    chat: Option<PromptKind>,
+    startup: Option<PromptKind>,
+}
+
+impl Dialogs {
+    fn update(&mut self, status: &[u8]) {
+        use PromptKind::*;
+        match status {
+            b"state=blocked:app=codex:kind=permission" => self.chat = Some(Permission),
+            b"state=blocked:app=codex:kind=question" => self.chat = Some(Question),
+            b"state=blocked:app=codex:kind=auth" => self.chat = Some(Auth),
+            b"state=working:app=codex"
+            | b"state=idle:app=codex"
+            | b"state=done:app=codex"
+            | b"state=error:app=codex"
+            | b"state=clear" => self.chat = None,
+            b"state=blocked:app=codex:kind=permission:id=startup/trust"
+            | b"state=blocked:app=codex:kind=permission:id=startup/hooks" => {
+                self.startup = Some(Permission)
+            }
+            b"state=blocked:app=codex:kind=question:id=startup/update" => {
+                self.startup = Some(Question)
+            }
+            b"state=clear:id=startup/trust"
+            | b"state=clear:id=startup/hooks"
+            | b"state=clear:id=startup/update" => self.startup = None,
+            _ => {}
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -224,6 +260,14 @@ fn resume_path(home: &Path, id: &str) -> io::Result<Option<PathBuf>> {
 }
 
 impl Journal {
+    pub fn program_status(&mut self, status: &[u8]) {
+        self.dialogs.update(status);
+    }
+
+    pub fn prompt(&self) -> Option<PromptKind> {
+        self.dialogs.startup.or(self.dialogs.chat)
+    }
+
     pub(crate) fn prepare(spec: &Spec, cwd: PathBuf) -> Result<Self, String> {
         let home = system::real(&spec.home).map_err(|_| "The Codex account is unavailable.")?;
         let mut journal = Self {
@@ -240,6 +284,7 @@ impl Journal {
             subagents: Files::new(),
             owned: false,
             sent: false,
+            dialogs: Dialogs::default(),
         };
         if let Some(id) = &spec.resume {
             if !id

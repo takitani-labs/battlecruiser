@@ -519,6 +519,8 @@ pub struct Interactive {
     pub detached: bool,
     #[serde(default)]
     pub recorded: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<crate::terminal::PromptKind>,
 }
 
 /// What goes on in a thread besides its transcript.
