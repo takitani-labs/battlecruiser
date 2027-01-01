@@ -2,6 +2,7 @@ use super::{Entry, MAX_HEADER, Probe, Request, allowed, code, decode, encode, fi
 use crate::worktree::{Git, make};
 use anyhow::{Context as _, Result, bail, ensure};
 use bc_proto::machines::{Host, Load, Machines, Preference};
+use bc_proto::{Call, ClientMsg, PROTO, ServerMsg, ThreadId, home};
 use futures_util::{StreamExt as _, stream};
 use serde::{Serialize, de::DeserializeOwned};
 use std::collections::BTreeSet;
@@ -9,7 +10,7 @@ use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Write as _};
 use std::os::fd::AsFd as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
@@ -20,6 +21,7 @@ const FRESH: Duration = Duration::from_secs(5);
 const PROBE_WAIT: Duration = Duration::from_secs(4);
 
 struct Connection {
+    machine: String,
     ssh: Child,
     input: ChildStdin,
     output: BufReader<ChildStdout>,
@@ -61,7 +63,12 @@ impl Connection {
             .context("Cannot start SSH")?;
         let input = ssh.stdin.take().context("Missing SSH stdin")?;
         let output = BufReader::new(ssh.stdout.take().context("Missing SSH stdout")?);
-        Ok(Self { ssh, input, output })
+        Ok(Self {
+            machine: host.name.clone(),
+            ssh,
+            input,
+            output,
+        })
     }
 
     async fn ask<T: DeserializeOwned>(&mut self, value: &impl Serialize, limit: u64) -> Result<T> {
@@ -75,8 +82,17 @@ impl Connection {
         decode(bytes)
     }
 
-    async fn run(mut self, root: &Path, request: &Request) -> Result<i32> {
+    async fn run(
+        mut self,
+        root: &Path,
+        request: &Request,
+        caller: Option<(PathBuf, ThreadId)>,
+    ) -> Result<i32> {
         let wanted: BTreeSet<String> = self.ask(request, MAX_HEADER).await?;
+        if let Some((socket, thread)) = caller {
+            // The runtime ends with this command, closing the reporting socket even on failure.
+            tokio::spawn(report(socket, thread, self.machine));
+        }
         for name in wanted {
             let entry = request
                 .files
@@ -101,6 +117,33 @@ impl Connection {
         }
         drop(self.input);
         Ok(code(self.ssh.wait().await?))
+    }
+}
+
+// A handover drops client sockets. Only the notice can be sent again, never the command.
+async fn report(socket: PathBuf, thread: ThreadId, machine: String) -> io::Result<()> {
+    let hello = bc_proto::encode(&ClientMsg::Hello {
+        proto: PROTO,
+        build: String::new(),
+    });
+    let notice = bc_proto::encode(&ClientMsg::Call {
+        id: 1,
+        call: Call::CheckOn { thread, machine },
+    });
+    loop {
+        let mut stream = BufReader::new(tokio::net::UnixStream::connect(&socket).await?);
+        stream.get_mut().write_all(&hello).await?;
+        let mut line = String::new();
+        stream.read_line(&mut line).await?;
+        if !matches!(
+            serde_json::from_str::<ServerMsg>(&line),
+            Ok(ServerMsg::Welcome { .. })
+        ) {
+            return Ok(());
+        }
+        stream.get_mut().write_all(&notice).await?;
+        tokio::io::copy(&mut stream, &mut tokio::io::sink()).await?;
+        tokio::time::sleep(Duration::from_millis(300)).await;
     }
 }
 
@@ -215,7 +258,7 @@ pub fn send(args: &[OsString]) -> Result<i32> {
         bail!(crate::USAGE)
     };
     ensure!(command.first().is_some_and(|s| !s.is_empty()), crate::USAGE);
-    let home = allowed()?;
+    let (home, thread) = allowed()?;
     let machines = Machines::read(&home)?;
     let root = Git::new()
         .root(&std::env::current_dir()?)
@@ -245,6 +288,8 @@ pub fn send(args: &[OsString]) -> Result<i32> {
                 Target::Named(host) => Connection::open(host, false)?,
                 Target::Auto(hosts) => choose(&hosts, &request).await?,
             };
-            connection.run(&root, &request).await
+            connection
+                .run(&root, &request, thread.map(|id| (home::socket(&home), id)))
+                .await
         })
 }

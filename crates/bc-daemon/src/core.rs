@@ -253,6 +253,7 @@ pub enum Out {
 #[derive(Clone, Default)]
 struct ClientState {
     watching: bool,
+    check: Option<(ThreadId, String)>,
     confirm_close: Option<(ThreadId, RequestId)>,
     /// The original Listen id and the call still awaiting an answer (Listen, then Hear).
     listening: Option<(u64, u64)>,
@@ -787,6 +788,17 @@ impl Core {
         all.filter(|(_, c)| c.watching && c.phone.is_none())
             .map(|(id, _)| *id)
             .collect()
+    }
+
+    fn remote_checks(&self) -> BTreeMap<ThreadId, BTreeSet<String>> {
+        let mut checks = BTreeMap::new();
+        for (thread, host) in self.clients.values().filter_map(|c| c.check.as_ref()) {
+            checks
+                .entry(*thread)
+                .or_insert_with(BTreeSet::new)
+                .insert(host.clone());
+        }
+        checks
     }
 
     fn refuse(&mut self, id: Client) {

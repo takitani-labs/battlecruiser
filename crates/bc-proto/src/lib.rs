@@ -38,10 +38,10 @@ pub use translation::*;
 pub use worktree::*;
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Raise it with any change that an older client or daemon would misread.
-pub const PROTO: u32 = 51;
+pub const PROTO: u32 = 52;
 
 /// The longest line the daemon reads from a client. It holds the largest picture with room to spare.
 pub const MAX_CALL_BYTES: usize = 32 * 1024 * 1024;
@@ -128,6 +128,8 @@ pub enum ServerMsg {
         thread: ThreadId,
         runs: bool,
     },
+    /// All active remote checks by calling thread, including the initial set on Watch. Windows only.
+    RemoteChecks(BTreeMap<ThreadId, BTreeSet<String>>),
 
     // After `Call::Open`, for that thread.
     Change(Change),

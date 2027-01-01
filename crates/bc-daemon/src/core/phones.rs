@@ -306,7 +306,16 @@ impl Core {
 
     pub(super) fn gone(&mut self, client: Client) -> Sql<()> {
         self.door.waiting.remove(&client);
-        if let Some(phone) = self.clients.remove(&client).and_then(|c| c.phone)
+        let Some(state) = self.clients.remove(&client) else {
+            return Ok(());
+        };
+        if state.check.is_some() {
+            self.send(
+                self.windows(),
+                ServerMsg::RemoteChecks(self.remote_checks()),
+            );
+        }
+        if let Some(phone) = state.phone
             && !self.is_here(phone)
         {
             self.door.seen.insert(phone, self.now);

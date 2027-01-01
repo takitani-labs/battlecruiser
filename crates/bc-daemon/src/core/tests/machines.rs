@@ -237,10 +237,76 @@ fn switch_phones_and_intervening_work_guard_machine_actions() {
         on: false,
         stop: false,
     });
-    for call in [Call::MachineLoad, export] {
+    for call in [
+        Call::MachineLoad,
+        Call::CheckOn {
+            thread: T,
+            machine: "lab".into(),
+        },
+        export,
+    ] {
         assert!(c.goes_inside(&call).unwrap());
         assert_eq!(c.err(call), ErrorCode::Denied);
     }
+}
+
+#[test]
+fn the_window_sees_checks_until_the_last_caller_leaves() {
+    let mut c = done();
+    c.ok(Call::Watch);
+    let on = |name: &str| Call::CheckOn {
+        thread: T,
+        machine: name.into(),
+    };
+    let notice = |out: Vec<Out>, client, names: &[&str]| {
+        let (to, checks) = out
+            .iter()
+            .find_map(|o| {
+                if let Out::Send(to, message) = o
+                    && let ServerMsg::RemoteChecks(checks) = message.as_ref()
+                {
+                    Some((to, checks))
+                } else {
+                    None
+                }
+            })
+            .unwrap();
+        assert!(to.contains(&client));
+        let expected = names
+            .iter()
+            .map(|name| name.to_string())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(checks.get(&T), (!expected.is_empty()).then_some(&expected));
+        let message = ServerMsg::RemoteChecks(checks.clone());
+        assert_eq!(
+            serde_json::from_slice::<ServerMsg>(&encode(&message)).unwrap(),
+            message
+        );
+    };
+    assert_eq!(c.err(on("auto")), ErrorCode::Denied);
+    assert_eq!(c.err(on("bad name")), ErrorCode::Denied);
+    for id in 3..=5 {
+        c.apply(Input::Hello(id, PROTO));
+    }
+    notice(
+        c.apply(Input::Call(Token(2, 1), on("build"))),
+        1,
+        &["build"],
+    );
+    notice(
+        c.apply(Input::Call(Token(3, 1), on("lab"))),
+        1,
+        &["build", "lab"],
+    );
+    c.apply(Input::Call(Token(4, 1), on("lab")));
+    notice(
+        c.apply(Input::Call(Token(5, 1), Call::Watch)),
+        5,
+        &["build", "lab"],
+    );
+    c.apply(Input::Gone(3));
+    notice(c.apply(Input::Gone(2)), 5, &["lab"]);
+    notice(c.apply(Input::Gone(4)), 1, &[]);
 }
 
 #[test]

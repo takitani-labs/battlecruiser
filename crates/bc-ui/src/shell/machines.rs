@@ -260,12 +260,8 @@ impl Fleet {
         }
         match self.open(host.ssh.clone(), host.socket.clone()) {
             Ok((daemon, guard)) => {
-                let store = cx.new(|cx| {
-                    let mut store = Store::new(daemon, cx);
-                    store.foreground = false;
-                    store
-                });
                 let machine = &mut self.machines[i];
+                let store = cx.new(|cx| Store::for_machine(daemon, machine.name.clone(), cx));
                 machine
                     .subscriptions
                     .push(cx.observe_in(&store, w, |f, store, w, cx| {
@@ -892,6 +888,7 @@ impl Render for Fleet {
                     d.child(
                         button("auto-place", "Auto", Look::Secondary, cx)
                             .map(|d| crate::features::menu(d, Feature::Machines))
+                            .tooltip(|w, cx| Tooltip::new("Choose a machine for this thread using available CPU and memory. Click before typing.").build(w, cx))
                             .on_click(cx.listener(|f, _, w, cx| f.choose(None, w, cx))),
                     )
                 })

@@ -443,6 +443,8 @@ pub enum Call {
 
     /// A single sample. Machine calls are only for a window.
     MachineLoad,
+    /// `Done`. A check runs on this machine until the caller disconnects.
+    CheckOn { thread: ThreadId, machine: String },
     /// A portable conversation with working copy edits against its current commit.
     ExportThread { thread: ThreadId },
     /// A new thread after the destination has written its worktree and conversation.

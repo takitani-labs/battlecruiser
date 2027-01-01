@@ -48,6 +48,7 @@ pub struct Store {
     interrupted: BTreeSet<ThreadId>,
     /// The threads in whose shell a program is in front.
     programs: HashSet<ThreadId>,
+    checks: BTreeMap<ThreadId, BTreeSet<String>>,
     removing: HashSet<ThreadId>,
     /// Until the daemon has looked, nothing.
     recent: Option<Vec<Recent>>,
@@ -179,6 +180,13 @@ impl Store {
         Self::connect(daemon.remote_label(), move || daemon, cx)
     }
 
+    #[cfg(unix)]
+    pub(crate) fn for_machine(daemon: Daemon, name: String, cx: &mut Context<Self>) -> Self {
+        let mut store = Self::connect(Some(name), move || daemon, cx);
+        store.foreground = false;
+        store
+    }
+
     fn connect(
         remote: Option<String>,
         daemon: impl FnOnce() -> Daemon + Send + 'static,
@@ -232,6 +240,7 @@ impl Store {
             threads: HashMap::new(),
             interrupted: BTreeSet::new(),
             programs: HashSet::new(),
+            checks: BTreeMap::new(),
             removing: HashSet::new(),
             recent: None,
             search: None,
@@ -479,6 +488,10 @@ impl Store {
         self.programs.contains(&id)
     }
 
+    pub(crate) fn check_hosts(&self, id: ThreadId) -> Option<&BTreeSet<String>> {
+        self.checks.get(&id).filter(|hosts| !hosts.is_empty())
+    }
+
     pub(crate) fn removing(&self, thread: ThreadId) -> bool {
         self.removing.contains(&thread)
     }
@@ -682,6 +695,7 @@ impl Store {
                         cx.set_global(Unplugged(false));
                     }
                     self.programs.clear();
+                    self.checks.clear();
                     self.ask(Call::Watch, Waiting::Watch);
                     self.watch_phones();
                     if let Some(since) = self.away {
@@ -704,6 +718,7 @@ impl Store {
                         continue;
                     }
                     self.send = None;
+                    self.checks.clear();
                     self.listening = None;
                     self.wanted.clear();
                     self.link = Link::Down(down);
@@ -850,6 +865,10 @@ impl Store {
                 } else {
                     self.programs.remove(&thread);
                 }
+                Some(StoreEvent::Programs)
+            }
+            ServerMsg::RemoteChecks(checks) => {
+                self.checks = checks;
                 Some(StoreEvent::Programs)
             }
             ServerMsg::SoundLevel { listen, level } => {

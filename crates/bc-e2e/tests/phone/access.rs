@@ -633,6 +633,13 @@ fn calls() -> Vec<(Call, bool)> {
         (Call::TriageLink { id: None }, false),
         (Call::Away { since: None }, false),
         (Call::MachineLoad, false),
+        (
+            Call::CheckOn {
+                thread,
+                machine: "builder".into(),
+            },
+            false,
+        ),
         (Call::ExportThread { thread }, false),
         (
             Call::ImportThread {

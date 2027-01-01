@@ -73,7 +73,7 @@ fn setup(cx: &mut TestAppContext, count: i64) -> (Fixture, &mut VisualTestContex
                 row.config.account = AccountId(17);
             }
             let (mut s, tx) = Store::fake(data, cx);
-            s.fake_remote("box");
+            s.fake_remote("lab");
             s.foreground = false;
             sends.push(tx);
             s
@@ -155,6 +155,81 @@ impl Fixture {
             }
         }
     }
+}
+
+#[gpui::test]
+fn the_header_distinguishes_the_agent_from_remote_checks_in_native_and_hybrid(
+    cx: &mut TestAppContext,
+) {
+    let (app, cx) = setup(cx, 1);
+    let id = ThreadId(1);
+    let show = |i, cx: &mut VisualTestContext| {
+        app.fleet.update_in(cx, |f, w, cx| {
+            f.activate(i, Some(Showing::Thread(id)), w, cx)
+        });
+        cx.run_until_parked();
+    };
+    show(0, cx);
+    let checks = ServerMsg::RemoteChecks([(id, ["build".into(), "lab".into()].into())].into());
+    app.local.update(cx, |s, cx| s.push(checks, cx));
+    cx.run_until_parked();
+    let local = "thread machine Check · build, lab";
+    let remote = "thread machine lab";
+    assert!(cx.debug_bounds(local).is_some());
+    assert!(cx.debug_bounds(remote).is_none());
+    show(1, cx);
+    assert!(cx.debug_bounds(local).is_none());
+    assert!(cx.debug_bounds(remote).is_some());
+    let mut opened = false;
+    while !app.sends[1].is_empty() {
+        let (call, what) = any_call(&app.sends[1]);
+        if what == (Call::Open { thread: id }) {
+            opened = true;
+            app.remote.update(cx, |s, cx| {
+                s.reply(call, Ok(Reply::Opened(Default::default())), cx)
+            });
+        }
+    }
+    assert!(opened);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds(remote).is_some());
+    assert!(cx.debug_bounds("hybrid terminal").is_none());
+    app.remote.update(cx, |s, cx| {
+        s.push(
+            ServerMsg::Change(bc_proto::Change {
+                thread: id,
+                live: Some(bc_proto::Live {
+                    interactive: Some(bc_proto::Interactive {
+                        instance: bc_proto::RequestId::new_v4(),
+                        ready: true,
+                        detached: false,
+                        recorded: true,
+                        prompt: None,
+                    }),
+                    ..Default::default()
+                }),
+                items: vec![],
+                turns: vec![],
+                removed: vec![],
+            }),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("hybrid terminal").is_some());
+    assert!(cx.debug_bounds(remote).is_some());
+    show(0, cx);
+    assert!(cx.debug_bounds(local).is_some());
+    app.local.update(cx, |s, cx| {
+        s.push(ServerMsg::RemoteChecks(Default::default()), cx)
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds(local).is_none());
+    assert!(cx.debug_bounds(remote).is_none());
+    app.new_thread(1, cx);
+    assert!(cx.debug_bounds(remote).is_some());
+    app.new_thread(0, cx);
+    assert!(cx.debug_bounds(remote).is_none());
 }
 
 #[gpui::test]
@@ -607,7 +682,10 @@ fn changing_weights_in_the_list_keeps_other_repositories_on_their_defaults(
     let read = || Machines::read(app._home.path()).unwrap();
     key(cx, "ctrl-,");
     press(cx, "section Machines");
+    assert!(cx.debug_bounds("machine 0 In Auto · 1×").is_some());
+    assert!(cx.debug_bounds("machine 1 In Auto · 2×").is_some());
     press(cx, "machine 1 preference Less");
+    assert!(cx.debug_bounds("machine 1 In Auto · 0.5×").is_some());
     press(cx, "preference Prefer");
     assert_eq!(read().hosts[0].preference, Preference::Less);
     press(cx, "repository preferences");
@@ -615,6 +693,8 @@ fn changing_weights_in_the_list_keeps_other_repositories_on_their_defaults(
     key(cx, "enter");
     press(cx, "machine 1 preference Normal");
     press(cx, "preference Manual");
+    assert!(cx.debug_bounds("machine 0 Out of Auto").is_some());
+    assert!(cx.debug_bounds("machine 1 In Auto · 1×").is_some());
     let config = read();
     assert_eq!(config.preference(1, Some("/work/café")), Preference::Normal);
     assert_eq!(config.preference(0, Some("/work/café")), Preference::Manual);
@@ -637,6 +717,8 @@ fn changing_weights_in_the_list_keeps_other_repositories_on_their_defaults(
     assert_eq!(read().preference(1, Some("/work/café")), Preference::Normal);
     press(cx, "machine 1 preference Global (Prefer)");
     press(cx, "preference Global (Prefer)");
+    assert!(cx.debug_bounds("machine 0 In Auto · 2×").is_some());
+    assert!(cx.debug_bounds("machine 1 In Auto · 2×").is_some());
     let config = read();
     assert!(config.hosts[0].overrides.is_empty());
     assert!(!config.local_overrides.contains_key("/work/café"));

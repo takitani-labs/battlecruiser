@@ -650,6 +650,10 @@ fn machines_are_unavailable_to_a_paired_phone() {
     ask(&mut c, Call::Watch).unwrap();
     for call in [
         Call::MachineLoad,
+        Call::CheckOn {
+            thread: T,
+            machine: "builder".into(),
+        },
         Call::ExportThread { thread: T },
         Call::ImportThread {
             project: P,

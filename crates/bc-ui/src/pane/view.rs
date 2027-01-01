@@ -13,7 +13,7 @@ use crate::widgets::{
     Focusable as _, Look, Type as _, avatar, button, chip, field as frame, fitted, icon, input,
     popover,
 };
-use bc_proto::{Account, Call, Config, Mode, Place, ProjectId};
+use bc_proto::{Account, Call, Config, Feature, Mode, Place, ProjectId};
 use gpui::{
     Anchor, AnyView, App, Context, Div, Focusable as _, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, Render, SharedString, Stateful,
@@ -70,6 +70,66 @@ fn mode_sign(agent: &str, mode: Mode) -> impl Fn(bool, &App) -> Stateful<Div> + 
 }
 
 impl Pane {
+    pub(crate) fn machine_badge(&self, cx: &App) -> Option<Stateful<Div>> {
+        let store = self.store.read(cx);
+        if !store.has(Feature::Machines) {
+            return None;
+        }
+        let (config, checks) = match self.showing? {
+            Showing::New(_) => (self.current()?.chosen.as_ref(), None),
+            Showing::Thread(id) => (Some(&store.thread(id)?.config), store.check_hosts(id)),
+        };
+        let remote = store.remote_label();
+        let mut labels = Vec::new();
+        let mut tips = Vec::new();
+        if let Some(route) = config.and_then(|c| c.teleport.as_ref()) {
+            labels.push(format!("Teleport · {}", route.machine));
+            tips.push(format!(
+                "Codex runs on {}. Its tools run on {}.",
+                remote.unwrap_or("this computer"),
+                route.machine
+            ));
+        } else if let Some(host) = remote {
+            labels.push(host.to_owned());
+            tips.push(format!("This thread uses the agent and files on {host}."));
+        }
+        if let Some(hosts) = checks {
+            let names = hosts
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(", ");
+            labels.push(format!("Check · {names}"));
+            tips.push(format!("Running remote checks on {names}."));
+        }
+        if labels.is_empty() {
+            return None;
+        }
+        let label = SharedString::from(labels.join("  /  "));
+        let tip = SharedString::from(tips.join(" "));
+        let p = cx.palette();
+        Some(
+            div()
+                .id("thread-machine")
+                .h(px(24.))
+                .flex_none()
+                .max_w(px(220.))
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .px(px(8.))
+                .rounded(px(CONTROL))
+                .bg(p.selected)
+                .text_color(p.point)
+                .t12()
+                .medium()
+                .child(icon("icons/network.svg", 14., p.point))
+                .child(div().cut().child(label.clone()))
+                .debug_selector(move || format!("thread machine {label}"))
+                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)),
+        )
+    }
+
     fn new_thread(&self, id: ProjectId, cx: &Context<Self>) -> Div {
         let store = self.store.read(cx);
         let Some(project) = store.project(id) else {
@@ -105,6 +165,7 @@ impl Pane {
                     .max_w_full()
                     .items_center()
                     .gap(px(4.))
+                    .children(self.machine_badge(cx))
                     .child(path)
                     .children(self.agent_button(cx.weak_entity(), false, cx)),
             )

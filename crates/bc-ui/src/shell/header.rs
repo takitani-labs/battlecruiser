@@ -37,8 +37,8 @@ impl Shell {
         let worktree = thread.and_then(|t| t.worktree.as_ref());
         let apart = thread.and_then(Apart::of);
         let path = thread.and_then(|t| {
-            if let Some(route) = &t.config.teleport {
-                Some(format!("{}  /work", route.machine))
+            if t.config.teleport.is_some() {
+                Some("/work".to_owned())
             } else {
                 place::folder(t, project).map(short_path)
             }
@@ -142,6 +142,7 @@ impl Shell {
             .border_b_1()
             .border_color(p.line)
             .child(names)
+            .children(self.pane.read(cx).machine_badge(cx))
             .when(apart.is_none() && worktree.is_some(), |d| {
                 d.child(
                     div()

@@ -558,7 +558,7 @@ impl MachineSettings {
         column()
             .child(
                 row()
-                    .child(div().medium().flex_1().child("Auto preference"))
+                    .child(div().medium().flex_1().child("How Auto chooses"))
                     .child(
                         row()
                             .gap(px(2.))
@@ -598,9 +598,12 @@ impl MachineSettings {
                     ),
                 )
             })
-            .child(div().t12().text_color(p.text_2).child(
-                "Prefer doubles the weight. Less halves it. Manual keeps a machine out of Auto.",
-            ))
+            .child(
+                div()
+                    .t12()
+                    .text_color(p.text_2)
+                    .child("Click Auto before typing in a new thread. It checks CPU and RAM once."),
+            )
     }
 
     fn preference(
@@ -608,6 +611,7 @@ impl MachineSettings {
         index: usize,
         global: Preference,
         custom: Option<Preference>,
+        enabled: bool,
         cx: &Context<Self>,
     ) -> Div {
         use Preference::*;
@@ -652,7 +656,25 @@ impl MachineSettings {
                     }
                 }))
             });
-        row().gap(px(2.)).children(options)
+        row()
+            .gap(px(2.))
+            .children(options)
+            .when(self.editor.is_none(), |d| {
+                let (label, color) = match (enabled, custom.unwrap_or(global).weight()) {
+                    (false, _) => ("Disabled".to_owned(), p.text_3),
+                    (true, None) => ("Out of Auto".to_owned(), p.text_2),
+                    (true, Some(weight)) => (format!("In Auto · {weight}×"), p.point),
+                };
+                d.child(
+                    div()
+                        .ml_auto()
+                        .t12()
+                        .medium()
+                        .text_color(color)
+                        .debug_selector(|| format!("machine {index} {label}"))
+                        .child(label),
+                )
+            })
     }
 
     fn test_button(
@@ -719,7 +741,10 @@ impl MachineSettings {
                                 .child(div().medium().child("This computer"))
                                 .child(div().t12().text_color(p.text_2).child(
                                     local.load.map_or_else(
-                                        || "Available for new threads".to_owned(),
+                                        || {
+                                            "New threads only. Remote checks skip this computer."
+                                                .to_owned()
+                                        },
                                         |(_, l)| format!("Last check    {}", reading(l)),
                                     ),
                                 )),
@@ -734,6 +759,7 @@ impl MachineSettings {
                             .as_ref()
                             .and_then(|path| f.config.local_overrides.get(path))
                             .copied(),
+                        true,
                         cx,
                     ),
                 )
@@ -839,6 +865,7 @@ impl MachineSettings {
                                     path.as_ref()
                                         .and_then(|path| h.overrides.get(path))
                                         .copied(),
+                                    h.enabled,
                                     cx,
                                 ),
                             };
@@ -1081,7 +1108,7 @@ impl MachineSettings {
                 row()
                     .flex_wrap()
                     .child(div().medium().flex_1().child("Global preference"))
-                    .child(self.preference(0, edit.preference, None, cx)),
+                    .child(self.preference(0, edit.preference, None, edit.enabled, cx)),
             )
             .child(self.mappings(edit, w, cx))
             .children(self.error(cx))

@@ -51,7 +51,7 @@ struct Request {
     args: Vec<String>,
 }
 
-fn allowed() -> Result<PathBuf> {
+fn allowed() -> Result<(PathBuf, Option<bc_proto::ThreadId>)> {
     let home = home::home().context("Missing Battlecruiser home")?;
     let caller = std::env::var_os(home::THREAD_VAR);
     ensure!(
@@ -83,11 +83,12 @@ fn allowed() -> Result<PathBuf> {
                 "Only an unrestricted agent in an open, independent thread can run remote checks"
             );
             crate::agents::check_access(&home::socket(&home), id)?;
+            return Ok((home, Some(id)));
         }
     } else {
         ensure!(caller.is_none(), "No daemon data for the calling agent");
     }
-    Ok(home)
+    Ok((home, None))
 }
 
 fn snapshot(root: &Path, args: Vec<String>) -> Result<Request> {
@@ -308,7 +309,7 @@ fn installed(program: &str) -> bool {
 }
 
 pub fn receive(probe: bool) -> Result<i32> {
-    let home = allowed()?;
+    let (home, _) = allowed()?;
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)

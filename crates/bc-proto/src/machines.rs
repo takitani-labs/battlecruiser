@@ -77,6 +77,17 @@ pub enum Preference {
     Manual,
 }
 
+impl Preference {
+    pub fn weight(self) -> Option<f64> {
+        match self {
+            Self::Prefer => Some(2.),
+            Self::Normal => Some(1.),
+            Self::Less => Some(0.5),
+            Self::Manual => None,
+        }
+    }
+}
+
 impl Machines {
     pub fn read(home: &Path) -> io::Result<Self> {
         let file = match std::fs::File::open(home.join("machines.json")) {
@@ -188,7 +199,7 @@ fn check_size(bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-fn valid_name(s: &str) -> bool {
+pub fn valid_name(s: &str) -> bool {
     !s.is_empty()
         && !s.starts_with('-')
         && s.bytes()
@@ -221,12 +232,7 @@ pub struct Load {
 
 impl Load {
     pub fn score(self, preference: Preference) -> Option<f64> {
-        let weight = match preference {
-            Preference::Manual => return None,
-            Preference::Less => 0.5,
-            Preference::Normal => 1.,
-            Preference::Prefer => 2.,
-        };
+        let weight = preference.weight()?;
         if self.cpus == 0
             || !(0.0..95.).contains(&self.busy)
             || self.available > self.total

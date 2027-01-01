@@ -20,6 +20,62 @@ fn said(home: &Home, args: &[&str]) -> Value {
 }
 
 #[test]
+fn auto_reports_only_the_selected_check_host_until_the_command_exits() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let mut home = Home::new("in m1\nout begin\nout read\nout done\neof");
+    crate::worktree::commit(&home);
+    let mut w = home.start();
+    w.call(Call::Watch);
+    w.start(&home);
+    w.ended();
+    let path = home.path("project").canonicalize().unwrap();
+    home.write(
+        "state/machines.json",
+        &json!({"hosts":[
+            {"name":"small","ssh":"box1","projects":{(path.to_str().unwrap()):"/repo"}},
+            {"name":"builder","ssh":"box2","projects":{(path.to_str().unwrap()):"/repo"}}
+        ]})
+        .to_string(),
+    );
+    home.write(
+        "ssh",
+        r#"#!/bin/sh
+set -eu
+while [ "$1" != "--" ]; do shift; done
+unset BATTLECRUISER_THREAD
+export BATTLECRUISER_HOME="$HOME/$2"
+IFS= read -r probe
+cpus=4
+if [ "$2" = box2 ]; then cpus=16; fi
+echo "{\"busy\":0,\"cpus\":$cpus,\"available\":1000,\"total\":2000}"
+IFS= read -r key || exit 0
+echo true
+exec "$DAEMON" receive-check
+"#,
+    );
+    fs::set_permissions(home.path("ssh"), fs::Permissions::from_mode(0o700)).unwrap();
+    let mut check = home.command()
+        .env(home::THREAD_VAR, "1")
+        .env("DAEMON", DAEMON)
+        .env("PATH", format!("{}:/usr/bin:/bin", home.path("").display()))
+        .current_dir(path)
+        .args(["run", "--host", "auto", "--", "sh", "-c",
+            r#"for i in $(seq 1 200); do test -e "$HOME/finish" && exit 23; sleep 0.05; done; exit 1"#])
+        .spawn().unwrap();
+    let mut next = || loop {
+        if let ServerMsg::RemoteChecks(checks) = w.message() {
+            break checks;
+        }
+    };
+    assert_eq!(next(), [(T, ["builder".into()].into())].into());
+    home.write("finish", "");
+    assert_eq!(check.wait().unwrap().code(), Some(23));
+    assert!(next().is_empty());
+    home.stop(true);
+}
+
+#[test]
 fn the_saved_hint_survives_restarts_and_stays_out_of_the_transcript() {
     let mut home = Home::new("in Ask before sending.\nin m1\nout begin\nout read\nout done\neof");
     let mut w = home.start();
