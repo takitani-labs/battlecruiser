@@ -756,6 +756,34 @@ fn antigravity_waits_for_the_owned_conversation_and_completed_steps() {
     assert!(journal.unfinished());
     journal = reload(&journal);
     assert!(journal.unfinished());
+    assert!(journal.reconnect_antigravity(pid() + 1).is_none());
+    assert_eq!(journal.reconnect_antigravity(pid()), Some(ID));
+    // The index can disappear briefly while the CLI still owns an active conversation.
+    index
+        .execute(
+            "UPDATE conversation_summaries SET non_top_level=1 WHERE conversation_id=?1",
+            [ID],
+        )
+        .unwrap();
+    let mut lost = reload(&journal);
+    assert!(lost.reconnect_antigravity(pid()).is_none());
+    for _ in 0..3 {
+        assert!(poll(&mut journal, false).is_empty());
+        assert!(journal.unfinished());
+    }
+    journal = reload(&journal);
+    assert!(journal.retrying_read());
+    let mut stalled = reload(&journal);
+    assert!((0..12).any(|_| stalled.drain(pid(), false, |_| {}).is_err()));
+    assert!(lost.drain(pid(), true, |_| {}).is_err());
+    index
+        .execute(
+            "UPDATE conversation_summaries SET non_top_level=0 WHERE conversation_id=?1",
+            [ID],
+        )
+        .unwrap();
+    assert!(poll(&mut journal, false).is_empty());
+    assert!(!journal.retrying_read());
     let (_, mut resumed) = interactive("antigravity", spec(Some(ID))).unwrap();
     assert!(resumed.unfinished());
     assert!(poll(&mut resumed, false).is_empty());
@@ -770,6 +798,7 @@ fn antigravity_waits_for_the_owned_conversation_and_completed_steps() {
         content: Content::Tool(tool), status:Status::Done, parts:Some(parts), ..
     } if tool.name=="read" && parts.iter().any(|p| p.text=="ok"))));
     drop(holder);
+    assert!(journal.reconnect_antigravity(pid()).is_none());
     assert!(journal.drain(pid(), false, |_| {}).is_err());
     let (resume, mut journal) = interactive("antigravity", spec(Some(ID))).unwrap();
     assert_eq!(arg(&resume, "--conversation"), ID);
@@ -796,6 +825,7 @@ fn antigravity_waits_for_the_owned_conversation_and_completed_steps() {
     open()
         .execute("UPDATE steps SET step_payload=x'ff' WHERE idx=3", [])
         .unwrap();
+    assert!(rewound.reconnect_antigravity(pid()).is_none());
     assert!(rewound.drain(pid(), false, |_| panic!()).is_err());
     open()
         .execute(

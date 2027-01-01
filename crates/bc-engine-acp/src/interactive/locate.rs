@@ -311,6 +311,25 @@ impl Journal {
         matches!(self.agent.store, Store::Antigravity) && self.id.is_none()
     }
 
+    /// The old daemon stopped following after a single failed read. Resume at
+    /// its exact position only if the same process still owns the same database.
+    pub fn reconnect_antigravity(&mut self, pid: i32) -> Option<&str> {
+        if !matches!(self.agent.store, Store::Antigravity)
+            || !self.identified
+            || self.owner.is_none()
+            || self.launcher? != (pid, system::started(pid)?)
+        {
+            return None;
+        }
+        self.check_owner(pid, false).ok()?;
+        let Source::Antigravity(steps) = self.source.as_ref()? else {
+            return None;
+        };
+        let id = self.id.as_deref()?;
+        steps.snapshot(id).ok()?;
+        Some(id)
+    }
+
     fn unclaimed(&self, pid: i32) -> bool {
         matches!(self.agent.store, Store::Antigravity)
             && !self.identified

@@ -255,6 +255,49 @@ fn terminal_dialogs_need_attention_but_have_no_native_answer() {
 }
 
 #[test]
+fn recorded_antigravity_terminals_reconnect_only_to_the_same_saved_session() {
+    let mut c = with_engine("antigravity");
+    c.ok(interact(Place::NewIn(P)));
+    let instance = c.active[&T].live.interactive.unwrap().instance;
+    let news = |event| Input::Interactive(T, instance, event);
+    c.apply(news(News::Ready));
+    c.apply(news(News::Records(vec![
+        Event::Session(req(42).to_string()),
+        begin(),
+        text(1, "before", Status::Done),
+        end(),
+    ])));
+    c.apply(news(News::Detached));
+    c.make_way("/next".into());
+    c.apply(news(News::Left));
+    let kept = c.kept().unwrap().1;
+    let mut c = Core::take_over(c.db, "/next".into(), c.now, kept).unwrap();
+    for (session, accepted) in [(req(43), false), (req(42), true)] {
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        c.apply(news(News::Reconnect(session.to_string(), tx)));
+        assert_eq!(rx.try_recv().is_ok(), accepted);
+        assert_eq!(c.current().live.interactive.unwrap().detached, !accepted);
+    }
+    c.apply(news(News::Records(vec![
+        begin(),
+        text(2, "after", Status::Done),
+        end(),
+    ])));
+    let t = c.current();
+    let answers: Vec<_> = t
+        .page
+        .items
+        .iter()
+        .filter_map(|item| match &item.content {
+            Content::Text(s) => Some(s.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(answers, ["before", "after"]);
+    assert_eq!(t.live.interactive.unwrap().instance, instance);
+}
+
+#[test]
 fn recovering_an_empty_antigravity_terminal_leaves_the_first_prompt_for_the_user() {
     let mut c = with_engine("antigravity");
     c.ok(first_in_terminal());

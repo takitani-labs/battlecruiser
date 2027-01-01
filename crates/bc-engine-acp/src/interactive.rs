@@ -41,6 +41,8 @@ pub struct Journal {
     launcher: Option<(i32, u64)>,
     #[serde(skip)]
     search: locate::Search,
+    #[serde(default)]
+    read_failures: u8,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -112,6 +114,7 @@ pub fn interactive(engine: &str, mut spec: Spec) -> Result<(Launch, Journal), St
         owner: None,
         launcher: None,
         search: Default::default(),
+        read_failures: 0,
     };
     if let Some(id) = &spec.resume {
         if !valid(agent.store, id) {
@@ -235,8 +238,12 @@ impl Journal {
             && self.source.is_some()
     }
 
+    pub fn retrying_read(&self) -> bool {
+        self.read_failures != 0
+    }
+
     pub fn unfinished(&self) -> bool {
-        if self.waiting_for_owner() {
+        if self.waiting_for_owner() || self.retrying_read() {
             return true;
         }
         match &self.source {
@@ -258,6 +265,26 @@ impl Journal {
     ) -> io::Result<bool> {
         let mut cx = Cx::default();
         let result = self.read(pid, last, &mut cx);
+        // Antigravity updates its index and conversation in separate SQLite files.
+        // Retry on the next poll without ending the turn or accepting a different session.
+        if !last
+            && matches!(self.agent.store, Store::Antigravity)
+            && self.read_failures < 10
+            && cx.events.is_empty()
+            && let Err(error) = &result
+            && matches!(
+                error.kind(),
+                io::ErrorKind::Other
+                    | io::ErrorKind::WouldBlock
+                    | io::ErrorKind::NotFound
+                    | io::ErrorKind::UnexpectedEof
+                    | io::ErrorKind::Interrupted
+            )
+        {
+            self.read_failures += 1;
+            return Ok(false);
+        }
+        self.read_failures = 0;
         if result.is_err() || last && matches!(result, Ok(false)) {
             self.reader.finish(result.is_ok(), &mut cx);
         }

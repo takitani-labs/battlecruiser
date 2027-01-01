@@ -15,7 +15,7 @@ pub enum News {
     Submitted(Client, Prompt),
     FirstFailed(String),
     FirstUnconfirmed,
-    Reconnected(String),
+    Reconnect(String, oneshot::Sender<()>),
     RecoveredStart,
     CanReturn(Option<AccountId>, oneshot::Sender<Result<(), CallError>>),
     Restart(Token, Box<Config>),
@@ -175,18 +175,22 @@ impl Core {
                     }
                     r.changed();
                 }
-                News::Reconnected(session) => {
+                News::Reconnect(session, accepted) => {
                     let original = Claim { session, homes: vec![] };
                     if let Some(owner) = &mut r.live.interactive
-                        && owner.detached && !owner.recorded && r.switched.is_none()
+                        && owner.detached && r.switched.is_none()
+                        && r.process == Process::Interactive && !c.stopping
+                        && let Some(account) = db::account(&c.db, r.row.config.account)?
+                        && (account.engine == "antigravity" || account.engine == "kimi" && !owner.recorded)
                         && original.thread(&c.db, r.row.config.account)? == Some(id)
                     {
                         owner.detached = false;
                         r.changed();
                         r.insert(c, Content::Notice(Notice::Said {
                             warning: false,
-                            text: "Reconnected to the same Kimi session. Transcript updates resumed.".into(),
+                            text: "Reconnected to the same session. Transcript updates resumed.".into(),
                         }), None)?;
+                        let _ = accepted.send(());
                     }
                 }
                 News::RecoveredStart => {

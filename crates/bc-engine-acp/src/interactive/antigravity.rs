@@ -120,6 +120,21 @@ impl Steps {
         }))
     }
 
+    pub(super) fn snapshot(&self, id: &str) -> io::Result<(Connection, bool)> {
+        let root = self.path.parent().and_then(Path::parent).ok_or(INVALID)?;
+        let (_, pending) = summary(root, id)?.ok_or(io::ErrorKind::WouldBlock)?;
+        let db = database::open(&self.path)?;
+        // The identity check and the following rows must use the same read transaction.
+        db.execute_batch("BEGIN").map_err(io::Error::other)?;
+        if !belongs(&db, id)?
+            || self.identity != system::identity(&self.path, &self.path.metadata()?)
+            || self.anchor != anchor(&db, self.at)?
+        {
+            return Err(INVALID.into());
+        }
+        Ok((db, pending))
+    }
+
     pub fn read(
         &mut self,
         id: &str,
@@ -127,16 +142,8 @@ impl Steps {
         reader: &mut Transcript,
         cx: &mut Cx,
     ) -> io::Result<bool> {
-        let root = self.path.parent().and_then(Path::parent).ok_or(INVALID)?;
-        self.pending = summary(root, id)?.ok_or(INVALID)?.1;
-        let db = database::open(&self.path)?;
-        let db = db.unchecked_transaction().map_err(io::Error::other)?;
-        if !belongs(&db, id)?
-            || self.identity != system::identity(&self.path, &self.path.metadata()?)
-            || self.anchor != anchor(&db, self.at)?
-        {
-            return Err(INVALID.into());
-        }
+        let (db, pending) = self.snapshot(id)?;
+        self.pending = pending;
         let mut query = db.prepare("SELECT idx,step_type,status,step_format,step_payload FROM steps WHERE idx>?1 ORDER BY idx LIMIT 257")
             .map_err(io::Error::other)?;
         let mut rows = query.query([self.at]).map_err(io::Error::other)?;

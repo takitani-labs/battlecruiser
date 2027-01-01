@@ -419,6 +419,37 @@ fn native_asks_for_the_same_terminal_and_a_busy_answer_keeps_it_open(cx: &mut Te
 }
 
 #[gpui::test]
+fn a_paused_transcript_keeps_hybrid_and_its_draft_until_the_person_switches(
+    cx: &mut TestAppContext,
+) {
+    let mut ui = Ui::open(cx, Default::default());
+    ui.update(|p, w, cx| p.choose_view(AgentView::Hybrid, w, cx));
+    let (id, _) = ui.next();
+    ui.reply(id, Ok(Reply::Thread(ONE)));
+    let mut live = terminal_live();
+    ui.live(live.clone());
+    ui.keys("d r a f t");
+    let terminal = ui.update(|pane, _, _| pane.terminal.clone().unwrap());
+    live.interactive.as_mut().unwrap().detached = true;
+    ui.live(live.clone());
+    assert!(ui.cx.debug_bounds("screen").is_none());
+    assert!(ui.cx.debug_bounds("transcript status").is_some());
+    assert!(ui.update(|p, _, cx| p.hybrid(cx) && !p.can_submit(cx)));
+    ui.keys("enter");
+    assert_eq!(ui.text(), "draft");
+    ui.click("open paused terminal");
+    assert!(ui.cx.debug_bounds("screen").is_some());
+    ui.update(|p, w, cx| p.choose_view(p.agent_toggle(cx).unwrap(), w, cx));
+    assert!(ui.update(|p, _, cx| p.hybrid(cx)));
+    live.interactive.as_mut().unwrap().detached = false;
+    ui.live(live);
+    assert!(ui.cx.debug_bounds("transcript status").is_none());
+    assert_eq!(ui.text(), "draft");
+    assert_eq!(ui.update(|p, _, _| p.terminal.clone()), Some(terminal));
+    assert!(ui.update(|p, _, cx| p.can_submit(cx)));
+}
+
+#[gpui::test]
 fn hybrid_keeps_one_terminal_and_sends_only_on_enter(cx: &mut TestAppContext) {
     let mut ui = Ui::open(cx, Default::default());
     ui.update(|p, w, cx| p.choose_view(AgentView::Hybrid, w, cx));

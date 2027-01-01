@@ -27,10 +27,9 @@ pub(crate) enum AgentView {
 impl AgentView {
     pub const ALL: [Self; 4] = [Self::Hybrid, Self::Terminal, Self::Split, Self::Native];
 
-    fn toggle(self, detached: bool) -> Self {
-        match (self, detached) {
-            (Self::Terminal, true) => Self::Split,
-            (Self::Terminal | Self::Split, false) => Self::Hybrid,
+    fn toggle(self) -> Self {
+        match self {
+            Self::Terminal | Self::Split => Self::Hybrid,
             _ => Self::Terminal,
         }
     }
@@ -58,13 +57,12 @@ impl Pane {
     pub(super) fn agent_view(&self, cx: &App) -> AgentView {
         match self.owner(cx) {
             None => AgentView::Native,
-            Some(owner) => match self
+            Some(_) => match self
                 .current()
                 .and_then(|l| l.view)
                 .unwrap_or(self.default_view)
             {
                 AgentView::Native => AgentView::Terminal,
-                AgentView::Hybrid if owner.detached => AgentView::Terminal,
                 view => view,
             },
         }
@@ -129,7 +127,7 @@ impl Pane {
     }
 
     pub(super) fn sync_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(owner) = self.owner(cx) {
+        if self.owner(cx).is_some() {
             let working = self.agent_working(cx);
             if !self.hybrid(cx) && self.dictates_here() {
                 self.drop_dictation(cx);
@@ -142,15 +140,7 @@ impl Pane {
                 if matches!(local.draft.hold, Some(message::Hold::Native(_))) {
                     local.draft.hold = None;
                 }
-                let view = local.view.get_or_insert(self.default_view);
-                if *view == AgentView::Hybrid && owner.detached {
-                    *view = AgentView::Terminal;
-                    if let Some(terminal) = &self.terminal
-                        && self.field.focus_handle(cx).is_focused(window)
-                    {
-                        terminal.focus_handle(cx).focus(window, cx);
-                    }
-                }
+                local.view.get_or_insert(self.default_view);
                 if local
                     .terminal_error
                     .as_ref()
@@ -214,7 +204,10 @@ impl Pane {
             return;
         };
         let hybrid = self.hybrid(cx);
-        let prompt = self.owner(cx).filter(|_| hybrid).and_then(|o| o.prompt);
+        let prompt = self
+            .owner(cx)
+            .filter(|o| hybrid && !o.detached)
+            .and_then(|o| o.prompt);
         terminal.update(cx, |t, cx| t.inline(prompt, cx));
         if hybrid && prompt.is_none() && terminal.focus_handle(cx).is_focused(window) {
             self.focus_composer(window, cx);
@@ -228,7 +221,11 @@ impl Pane {
         cx: &mut Context<Self>,
     ) -> bool {
         use bc_proto::terminal::Key;
-        if !self.hybrid(cx) || self.owner(cx).is_none_or(|o| o.prompt.is_none()) {
+        if !self.hybrid(cx)
+            || self
+                .owner(cx)
+                .is_none_or(|o| o.detached || o.prompt.is_none())
+        {
             return false;
         }
         let Some(terminal) = &self.terminal else {
@@ -396,9 +393,7 @@ impl Pane {
             || !self.offers_terminal(cx)
             || self.switching().is_some()
             || self.agent_view(cx) == view
-            || self
-                .owner(cx)
-                .is_some_and(|owner| !owner.ready || owner.detached && view == AgentView::Hybrid)
+            || self.owner(cx).is_some_and(|owner| !owner.ready)
         {
             return;
         }
@@ -539,21 +534,20 @@ impl Pane {
     }
 
     pub(crate) fn agent_toggle(&self, cx: &App) -> Option<AgentView> {
-        let (current, detached) = self.button_view(cx)?;
-        Some(current.toggle(detached))
+        Some(self.button_view(cx)?.0.toggle())
     }
 
     fn agent_hint(&self, cx: &App) -> Div {
         let Some((current, detached)) = self.button_view(cx) else {
             return div();
         };
-        let label = match current.toggle(detached) {
-            AgentView::Split => "Show saved conversation",
+        let label = match current.toggle() {
             AgentView::Hybrid => "Back to Hybrid",
             _ => "Show agent terminal",
         };
         let state = match self.showing {
             Some(Showing::New(_)) => self.default_view.name(),
+            _ if detached => "Transcript paused",
             _ if current == AgentView::Hybrid => self
                 .terminal_activity(cx)
                 .map_or("Ready", |(_, label)| label),
@@ -589,9 +583,9 @@ impl Pane {
         cx: &App,
     ) -> Option<Stateful<Div>> {
         let new_thread = matches!(self.showing, Some(Showing::New(_)));
-        let (current, detached) = self.button_view(cx)?;
+        let (current, _) = self.button_view(cx)?;
         let in_terminal = matches!(current, AgentView::Terminal | AgentView::Split);
-        let next = current.toggle(detached);
+        let next = current.toggle();
         let path = match next {
             AgentView::Terminal => "bc/agent-terminal.svg",
             _ => "bc/agent-chat.svg",
@@ -649,7 +643,7 @@ impl Pane {
                 for view in AgentView::ALL {
                     menu = menu.menu_with_disabled(
                         view.name(),
-                        view == current || detached && view == AgentView::Hybrid,
+                        view == current,
                         Box::new(crate::keys::SetAgentView(view)),
                     );
                 }

@@ -208,6 +208,10 @@ impl InputState {
 }
 
 impl Follow {
+    fn retrying_read(&self) -> bool {
+        matches!(&self.journal, Journal::Acp(journal) if journal.retrying_read())
+    }
+
     fn starting_antigravity(&self) -> bool {
         self.fresh
             && matches!(&self.journal, Journal::Acp(journal) if journal.starting_antigravity())
@@ -259,6 +263,9 @@ impl Follow {
         };
         if self.prompt().is_some() {
             return Err(busy("Answer the agent's request before sending a message."));
+        }
+        if self.retrying_read() {
+            return Err(busy("Checking the session. Try sending again in a moment."));
         }
         if self.detached
             || self.switching
@@ -408,6 +415,9 @@ impl Follow {
                 Ok(Ok(_)) if !finish && self.journal.unfinished() => return changed,
                 Ok(Ok(_)) if !finish => finish = true,
                 _ => {
+                    if let Ok(Err(error)) = result {
+                        log!("Transcript paused in thread {} ({:?})", id.0, error.kind());
+                    }
                     self.detached = true;
                     if !last && let Some(news) = self.session_change(terminals, pid) {
                         let _ = send(news).await;
@@ -671,9 +681,14 @@ pub fn run(
         && follow.other.is_none()
         && let Journal::Acp(journal) = &mut follow.journal
     {
-        if let Some(session) = journal.reconnect_kimi(pid) {
-            follow.detached = false;
-            news(follow.instance, News::Reconnected(session.into()));
+        let original = journal
+            .reconnect_kimi(pid)
+            .map(str::to_owned)
+            .or_else(|| journal.reconnect_antigravity(pid).map(str::to_owned));
+        if let Some(session) = original {
+            let (accepted, answer) = tokio::sync::oneshot::channel();
+            news(follow.instance, News::Reconnect(session, accepted));
+            follow.detached = answer.blocking_recv().is_err();
         } else if follow.fresh
             && !used
             && follow.first.is_none()
@@ -842,8 +857,9 @@ impl Session {
                 && agent.first.is_some()
             {
                 let now = Instant::now();
-                let mut ready =
-                    prompt.is_none() && self.emulator.mode().contains(TermMode::BRACKETED_PASTE);
+                let mut ready = prompt.is_none()
+                    && !agent.retrying_read()
+                    && self.emulator.mode().contains(TermMode::BRACKETED_PASTE);
                 // Antigravity enables paste before sign-in and can discard input while loading history.
                 if !ready {
                     paste_since = None;

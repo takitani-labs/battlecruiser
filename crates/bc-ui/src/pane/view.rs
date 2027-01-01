@@ -634,7 +634,13 @@ impl Render for Pane {
                         .current()
                         .and_then(|l| l.terminal_error.as_ref())
                         .map(|(text, _)| text.clone());
-                    let status = if owner.detached {
+                    let paused = owner.detached && self.hybrid(cx);
+                    let status = if paused {
+                        Some(
+                            "Transcript paused. Use the terminal to continue with this agent."
+                                .to_owned(),
+                        )
+                    } else if owner.detached {
                         Some("Transcript paused. Exit the agent in its terminal to resume the original saved session.".to_owned())
                     } else {
                         why
@@ -642,11 +648,23 @@ impl Render for Pane {
                     let pane = pane.when_some(status, |d, text| {
                         d.child(
                             div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
                                 .px(px(12.))
                                 .t12()
                                 .text_color(cx.palette().fault)
                                 .debug_selector(|| "transcript status".into())
-                                .child(text),
+                                .child(text)
+                                .when(paused, |d| {
+                                    d.child(
+                                        button("show-agent", "Open terminal", Look::Secondary, cx)
+                                            .debug_selector(|| "open paused terminal".into())
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.choose_view(AgentView::Terminal, window, cx)
+                                            })),
+                                    )
+                                }),
                         )
                     });
                     if self.hybrid(cx) {
@@ -656,7 +674,7 @@ impl Render for Pane {
                                     .child(transcript)
                                     .child(rail),
                             )
-                            .when(owner.prompt.is_some(), |d| {
+                            .when(!owner.detached && owner.prompt.is_some(), |d| {
                                 let height = crate::theme::code_line() * 12. + LOW + 72.;
                                 d.child(
                                     div()
