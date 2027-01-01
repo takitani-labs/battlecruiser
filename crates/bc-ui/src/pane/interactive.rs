@@ -1,4 +1,5 @@
 use super::*;
+use crate::keys;
 use crate::marks::Mark;
 use crate::panel::{View as _, terminal::Terminal};
 use crate::shortcuts::{Command, key_of};
@@ -235,6 +236,33 @@ impl Pane {
         {
             self.focus_composer(window, cx);
         }
+    }
+
+    pub(super) fn dialog_key(
+        &mut self,
+        key: bc_proto::terminal::Key,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use bc_proto::terminal::Key;
+        if !self.hybrid(cx) || self.owner(cx).is_none_or(|o| o.prompt.is_none()) {
+            return false;
+        }
+        let Some(terminal) = &self.terminal else {
+            return false;
+        };
+        if key != Key::Escape {
+            if self.menu.is_some()
+                || self.current().is_none_or(|l| !l.draft.is_empty())
+                || keys::held(cx)
+            {
+                return false;
+            }
+            terminal.focus_handle(cx).focus(window, cx);
+        }
+        terminal.update(cx, |t, cx| t.dialog_key(key, cx));
+        self.clear.first = None;
+        true
     }
 
     pub(super) fn show_history(&mut self, cx: &mut Context<Self>) {

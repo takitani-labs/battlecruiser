@@ -321,7 +321,7 @@ fn commands_list_skills_in_the_project_without_starting_a_turn() {
 
 #[test]
 fn switching_codex_to_native_resumes_the_pty_rollout_on_the_selected_account() {
-    use bc_proto::terminal::{Call as Pty, Input, PromptKind, Size};
+    use bc_proto::terminal::{Call as Pty, Key, PromptKind, Size};
     use std::os::unix::fs::PermissionsExt as _;
 
     let mut home = Home::new("");
@@ -343,9 +343,10 @@ echo "{\"type\":\"session_meta\",\"payload\":{\"id\":\"SESSION\",\"timestamp\":\
 echo '{"type":"event_msg","payload":{"type":"task_started"}}' >&3
 echo '{"type":"event_msg","payload":{"type":"user_message","message":"m1"}}' >&3
 echo '{"type":"response_item","payload":{"type":"function_call","call_id":"c","name":"read","arguments":"{}"}}' >&3
+stty -icanon -echo
 printf '\033]7501;state=blocked:app=codex:kind=permission\033\\'
-read -r answer
-test "$answer" = 4
+answer=$(dd bs=1 count=1 2>/dev/null)
+test "$answer" = "$(printf '\033')"
 printf '\033]7501;state=working:app=codex\033\\'
 echo '{"type":"response_item","payload":{"type":"function_call_output","call_id":"c","output":"value"}}' >&3
 echo '{"type":"event_msg","payload":{"type":"agent_message","message":"One."}}' >&3
@@ -385,13 +386,16 @@ exec sleep 60
     let owner = w.open(T).live.interactive.unwrap();
     assert_eq!(owner.instance, instance);
     assert_eq!(owner.prompt, Some(PromptKind::Permission));
-    w.call(Call::AgentTerminal {
+    let Reply::Terminal(screen) = w.call(Call::AgentTerminal {
         instance,
         call: Pty::Show(Size {
             columns: 80,
             rows: 24,
         }),
-    });
+    }) else {
+        panic!("missing terminal")
+    };
+    let dialog = screen.frame.dialog.unwrap();
     assert_eq!(
         w.result(Call::ReturnToNative { instance })
             .unwrap_err()
@@ -407,15 +411,26 @@ exec sleep 60
         .code,
         ErrorCode::Busy
     );
-    w.call(Call::AgentTerminal {
+    let respond = |dialog, key| Call::AgentTerminal {
         instance,
-        call: Pty::Input(Input::Text("4\r".into())),
-    });
+        call: Pty::DialogKey { dialog, key },
+    };
+    assert_eq!(
+        w.result(respond(bc_proto::RequestId::new_v4(), Key::Enter))
+            .unwrap_err()
+            .code,
+        ErrorCode::Gone
+    );
+    w.call(respond(dialog, Key::Escape));
     let mut t = w.open(T);
     w.fold(&mut t, |t| {
         t.page.turns[0].end.is_some() && t.live.interactive.is_some_and(|o| o.prompt.is_none())
     });
     assert_eq!(said(&t), ["m1", "One."]);
+    assert_eq!(
+        w.result(respond(dialog, Key::Escape)).unwrap_err().code,
+        ErrorCode::Gone
+    );
     assert_eq!(
         t.page
             .items

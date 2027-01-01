@@ -119,6 +119,104 @@ fn hybrid_shows_the_dialog_without_giving_it_the_composers_enter(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn hybrid_brings_a_question_out_of_the_hidden_terminal(cx: &mut TestAppContext) {
+    use bc_proto::terminal::{Call as Pty, Frame, Input, Key, PromptKind, Row, Run, Update};
+    let (app, cx, mut live) = in_hybrid(cx);
+    let terminal_call = || loop {
+        let (id, call) = next_call(&app.sent);
+        if let Call::AgentTerminal { call, .. } = call
+            && !matches!(
+                call,
+                Pty::Colors(_) | Pty::Input(Input::Focus(_)) | Pty::Next
+            )
+        {
+            break (id, call);
+        }
+    };
+    let (first, Pty::Show(size)) = terminal_call() else {
+        panic!("expected a terminal")
+    };
+    let frame = Frame {
+        size,
+        ..Default::default()
+    };
+    app.reply(
+        first,
+        Reply::Terminal(Update {
+            frame,
+            rows: vec![],
+        }),
+        cx,
+    );
+    let next = loop {
+        let (id, call) = next_call(&app.sent);
+        if matches!(
+            call,
+            Call::AgentTerminal {
+                call: Pty::Next,
+                ..
+            }
+        ) {
+            break id;
+        }
+    };
+    let dialog = bc_proto::RequestId::new_v4();
+    let row = Row {
+        runs: vec![Run {
+            text: "Allow close_page?".into(),
+            columns: 17,
+            style: Default::default(),
+            wide: false,
+        }],
+        ..Default::default()
+    };
+    app.reply(
+        next,
+        Reply::Terminal(Update {
+            frame: Frame {
+                dialog: Some(dialog),
+                ..frame
+            },
+            rows: vec![(0, row)],
+        }),
+        cx,
+    );
+    assert!(cx.debug_bounds("hybrid question").is_none());
+
+    live.interactive.as_mut().unwrap().prompt = Some(PromptKind::Permission);
+    app.live(live.clone(), cx);
+    bounds(cx, "hybrid question");
+    assert!(cx.debug_bounds("screen").is_none());
+    focused(cx, context::COMPOSER);
+    let sent = |key| assert_eq!(terminal_call().1, Pty::DialogKey { dialog, key });
+    key(cx, "down");
+    sent(Key::Down);
+    focused(cx, context::SCREEN);
+    key(cx, "up");
+    sent(Key::Up);
+    click_on(cx, "field");
+    focused(cx, context::COMPOSER);
+    key(cx, "a b enter escape");
+    sent(Key::Escape);
+    assert_eq!(app.draft(cx), "ab");
+    focused(cx, context::COMPOSER);
+    click_on(cx, "next option");
+    sent(Key::Down);
+    click_on(cx, "previous option");
+    sent(Key::Up);
+    click_on(cx, "cancel request");
+    sent(Key::Escape);
+    click_on(cx, "submit request");
+    sent(Key::Enter);
+    focused(cx, context::SCREEN);
+    live.interactive.as_mut().unwrap().prompt = None;
+    app.live(live, cx);
+    focused(cx, context::COMPOSER);
+    assert!(cx.debug_bounds("hybrid question").is_none());
+    assert_eq!(app.draft(cx), "ab");
+}
+
+#[gpui::test]
 fn hybrid_buttons_and_shortcut_keep_the_same_terminal_and_draft(cx: &mut TestAppContext) {
     use bc_proto::terminal::{Call as Pty, Input};
     let (app, cx, mut live) = in_hybrid(cx);

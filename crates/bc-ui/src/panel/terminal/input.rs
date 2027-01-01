@@ -89,6 +89,13 @@ impl Terminal {
             }
         } else if let Some(input) = input(stroke) {
             cx.stop_propagation();
+            if let Input::Key { key, mods } = input
+                && mods == Mods::default()
+                && matches!(key, Key::Enter | Key::Escape | Key::Up | Key::Down)
+                && self.dialog_key(key, cx)
+            {
+                return;
+            }
             self.send(input, cx);
         }
     }

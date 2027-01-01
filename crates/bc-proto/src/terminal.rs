@@ -35,6 +35,8 @@ pub enum Call {
     Lines { from: u64, to: u64 },
     /// `Done`, or `Busy` when the program does not read what it was sent before.
     Input(Input),
+    /// One key pressed in the Hybrid card. Only available with the matching frame.
+    DialogKey { dialog: crate::RequestId, key: Key },
     /// `Done`. One message from the Hybrid composer, in an attached agent terminal only.
     Submit(crate::Prompt),
     /// `Done`. Reopen the idle agent with these settings, keeping its saved session.
@@ -143,6 +145,9 @@ pub struct Update {
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Frame {
     pub size: Size,
+    /// An old card must never send Enter or Escape to the next prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dialog: Option<crate::RequestId>,
     /// The number of the first row. A line keeps its number while it moves up, and in the scrollback no other line ever
     /// has the same. All lines get new numbers when the daemon cannot tell which is which: after a new size, or when a
     /// program clears the scrollback.

@@ -427,7 +427,10 @@ impl Pane {
                 };
                 if this.menu.is_some() {
                     this.focus_composer(window, cx);
-                } else if closed(this, window, cx) || this.clear_at_second(window, cx) {
+                } else if closed(this, window, cx)
+                    || this.dialog_key(bc_proto::terminal::Key::Escape, window, cx)
+                    || this.clear_at_second(window, cx)
+                {
                     keys::stepped(cx);
                 } else if this.dismiss_suggestion(cx) {
                     keys::stepped(cx);
@@ -591,6 +594,11 @@ impl Render for Pane {
                                     .child(rail),
                             )
                             .when(owner.prompt.is_some() || self.checking_terminal, |d| {
+                                let height = if owner.prompt.is_some() {
+                                    crate::theme::code_line() * 12. + LOW + 72.
+                                } else {
+                                    crate::theme::code_line() * 16. + LOW + 20.
+                                };
                                 d.child(
                                     div()
                                         .w_full()
@@ -598,7 +606,7 @@ impl Render for Pane {
                                         .justify_center()
                                         .px(px(16.))
                                         .pt(px(8.))
-                                        .h(px(crate::theme::code_line() * 16. + LOW + 20.))
+                                        .h(px(height))
                                         .max_h(gpui::relative(0.55))
                                         .min_h_0()
                                         .child(

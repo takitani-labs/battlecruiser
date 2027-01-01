@@ -311,6 +311,7 @@ impl Emulator {
         let at = grid.cursor.point;
         Frame {
             size: self.size(),
+            dialog: None,
             top: self.top,
             oldest: self.top - above.min(SCROLLBACK) as u64,
             cursor: shape.map(|shape| Cursor {

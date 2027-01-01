@@ -2,6 +2,7 @@
 
 mod boxes;
 mod calls;
+mod dialog;
 mod grid;
 mod inks;
 mod input;
@@ -66,6 +67,8 @@ pub struct Terminal {
     id: ThreadId,
     pub(crate) instance: Option<bc_proto::RequestId>,
     inline: Option<(Mark, &'static str)>,
+    dialog_scroll: gpui::ScrollHandle,
+    dialog_selection: Option<usize>,
     store: Entity<Store>,
     focus: FocusHandle,
     /// As the daemon knows it.
@@ -112,6 +115,8 @@ impl View for Terminal {
             id: thread.read(cx).thread(),
             instance: None,
             inline: None,
+            dialog_scroll: Default::default(),
+            dialog_selection: None,
             store,
             focus: cx.focus_handle(),
             active: false,
@@ -205,6 +210,9 @@ impl Terminal {
         if self.inline != header {
             self.inline = header;
             if header.is_some() {
+                // The hidden Hybrid terminal can be waiting for a paint before it takes the next frame.
+                self.painted();
+                self.reset_dialog();
                 self.place.change(|place| place.go_to_end());
                 self.selection = None;
             }
@@ -251,18 +259,10 @@ impl Terminal {
                     .child(div().t12().child(if symbol == Mark::Working {
                         "Focus terminal"
                     } else {
-                        "Click to respond"
+                        "Focus"
                     }))
                     .child(keycap_exact(key_of(Command::NextNeedsYou, cx), cx))
                     .on_click(cx.listener(|this, _, window, cx| this.focus.focus(window, cx)))
-            })
-            .when(active && symbol != Mark::Working, |d| {
-                d.child(
-                    div()
-                        .t12()
-                        .text_color(p.text_2)
-                        .child("Use the keyboard to respond"),
-                )
             })
             .when(symbol == Mark::Working, |d| {
                 d.child(
@@ -302,6 +302,15 @@ impl Terminal {
 
     fn measured(&mut self, cells: Cells, cx: &mut Context<Self>) {
         self.tell_colors(cx);
+        // The prompt notification can arrive before its frame. Resizing the hidden
+        // grid in between makes the CLI shorten its options to fit the card.
+        if !self.active
+            && self.inline.is_some_and(|(mark, _)| mark != Mark::Working)
+            && self.screen.frame.dialog.is_none()
+            && self.state == State::Up
+        {
+            return;
+        }
         let before = self.cells.replace(cells).map(|cells| cells.size);
         let is_new = before != Some(cells.size);
         if is_new {
@@ -491,6 +500,9 @@ impl Render for Terminal {
         if self.is_live() {
             own.add(context::TERMINAL);
         }
+        let dialog = self.dialog();
+        let card = dialog.is_some() && self.screen.frame.cursor.is_none();
+        let active = self.is_active(window);
         let screen = div()
             .debug_selector(|| "screen".into())
             .flex_1()
@@ -533,7 +545,6 @@ impl Render for Terminal {
                 }
             }))
             .when_some(self.inline, |d, header| {
-                let active = self.is_active(window);
                 let p = cx.palette();
                 d.border_1()
                     .border_color(if active { p.focus } else { header.0.color(p) })
@@ -541,7 +552,17 @@ impl Render for Terminal {
                     .overflow_hidden()
                     .child(self.heading(header, active, cx))
             })
-            .child(screen)
+            .map(|d| {
+                if card {
+                    self.painted();
+                    d.child(self.dialog_body(cx))
+                } else {
+                    d.child(screen)
+                }
+            })
+            .when_some(dialog, |d, dialog| {
+                d.child(self.dialog_controls(dialog, active, cx))
+            })
             .when(self.inline.is_none(), |d| d.child(self.bar(cx)))
     }
 }

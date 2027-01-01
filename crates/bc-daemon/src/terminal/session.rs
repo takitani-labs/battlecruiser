@@ -426,6 +426,7 @@ enum Departure {
 
 struct Session {
     agent: Option<Box<Follow>>,
+    dialog: Option<RequestId>,
     returning: Option<Departure>,
     failure: Option<String>,
     pty: Pty,
@@ -603,6 +604,10 @@ pub fn run(
         }
     }
     let mut session = Session {
+        dialog: agent
+            .as_deref()
+            .and_then(Follow::prompt)
+            .map(|_| RequestId::new_v4()),
         agent,
         returning: None,
         failure: None,
@@ -854,7 +859,11 @@ impl Session {
     fn show(&mut self, bytes: &[u8]) {
         let answers = match self.agent.as_mut().map(|agent| &mut agent.journal) {
             Some(Journal::Codex(journal)) => self.emulator.feed_with_status(bytes, &mut |status| {
+                let before = journal.prompt();
                 journal.program_status(status);
+                if journal.prompt() != before {
+                    self.dialog = journal.prompt().map(|_| RequestId::new_v4());
+                }
             }),
             _ => self.emulator.feed(bytes),
         };
@@ -895,8 +904,13 @@ impl Session {
         if !self.viewers.iter().any(ready) {
             return;
         }
-        let screen = self.emulator.screen();
+        let mut screen = self.emulator.screen();
+        let held = self.emulator.held_until().is_some();
         for viewer in self.viewers.iter_mut().filter(|viewer| ready(viewer)) {
+            // Wait for the synchronized paint before enabling a new dialog.
+            screen.frame.dialog = self
+                .dialog
+                .filter(|id| !held || viewer.sent.frame.dialog == Some(*id));
             viewer.version = self.version;
             // Two can follow each other at once. When more do, output floods, even if it changes nothing on the screen.
             viewer.due = now.max(viewer.due + PACE);
@@ -954,7 +968,7 @@ impl Session {
         let client = caller.client();
         match self.viewer(client) {
             // The person waits for what a key does.
-            Some(viewer) if matches!(call, Call::Input(_)) => {
+            Some(viewer) if matches!(call, Call::Input(_) | Call::DialogKey { .. }) => {
                 viewer.due = viewer.due.min(Instant::now());
             }
             None if !matches!(call, Call::Open(_) | Call::Show(_)) => return,
@@ -986,8 +1000,24 @@ impl Session {
                 self.returning = Some(Departure::Restart(caller, config));
                 return;
             }
-            Call::Input(_) | Call::Submit(_) if self.input.len() >= MAX_UNREAD => {
+            Call::Input(_) | Call::Submit(_) | Call::DialogKey { .. }
+                if self.input.len() >= MAX_UNREAD =>
+            {
                 return caller.reply(Err(error(ErrorCode::Busy)));
+            }
+            Call::DialogKey { dialog, key } => {
+                if self.dialog != Some(dialog)
+                    || self.viewer(client).and_then(|v| v.sent.frame.dialog) != Some(dialog)
+                    || !matches!(key, Key::Up | Key::Down | Key::Enter | Key::Escape)
+                {
+                    return caller.reply(Err(error(ErrorCode::Gone)));
+                }
+                let input = KeyInput::Key {
+                    key,
+                    mods: Default::default(),
+                };
+                self.input.extend(keys::bytes(input, self.emulator.mode()));
+                Reply::Done
             }
             Call::Submit(prompt) => {
                 let Some(agent) = &mut self.agent else {

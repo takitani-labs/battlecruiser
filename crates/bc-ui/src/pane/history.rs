@@ -125,6 +125,9 @@ impl Pane {
         if self.move_command(false, window, cx) {
             return cx.stop_propagation();
         }
+        if self.dialog_key(bc_proto::terminal::Key::Up, window, cx) {
+            return cx.stop_propagation();
+        }
         if self.can_restore_clear() && !keys::held(cx) {
             cx.stop_propagation();
             return self.restore_clear(window, cx);
@@ -145,7 +148,10 @@ impl Pane {
     }
 
     pub(super) fn down(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !composing(&self.field, window, cx) && self.move_command(true, window, cx) {
+        if !composing(&self.field, window, cx)
+            && (self.move_command(true, window, cx)
+                || self.dialog_key(bc_proto::terminal::Key::Down, window, cx))
+        {
             return cx.stop_propagation();
         }
         let at = self

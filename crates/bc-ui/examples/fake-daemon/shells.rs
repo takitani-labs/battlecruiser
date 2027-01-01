@@ -211,6 +211,7 @@ impl Shell {
         };
         let frame = Frame {
             size: self.size,
+            dialog: None,
             top: top as u64,
             oldest: if self.runs() { top as u64 } else { 0 },
             cursor: (!self.floods).then_some(cursor),
@@ -458,7 +459,7 @@ pub fn call(
             shell.input(input);
             Ok(Reply::Done)
         }
-        Call::Submit(_) | Call::Restart(_) => {
+        Call::Submit(_) | Call::Restart(_) | Call::DialogKey { .. } => {
             Err(error(ErrorCode::Denied, "This terminal runs a shell."))
         }
         Call::Resize(size) => {

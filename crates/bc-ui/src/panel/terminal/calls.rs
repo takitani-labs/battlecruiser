@@ -146,6 +146,7 @@ impl Terminal {
 
     fn apply(&mut self, update: Update) {
         let new = update.frame;
+        let dialog_changed = new.dialog != self.screen.frame.dialog;
         let place = self.place.get();
         let others = new.alternate != self.screen.frame.alternate || place.is_past(&new);
         if others {
@@ -157,6 +158,9 @@ impl Terminal {
         let gone = |all: &mut Selection| others || all.range.start.line < new.oldest;
         self.selection.take_if(gone);
         self.screen.apply(update);
+        if dialog_changed && new.dialog.is_some() && self.inline.is_some() {
+            self.reset_dialog();
+        }
         self.place.change(|place| place.follow(&self.screen));
         if self.place.get().is_at_end() {
             self.past.clear();
@@ -237,7 +241,11 @@ impl Terminal {
     }
 
     pub(super) fn tell(&mut self, input: Input, cx: &mut Context<Self>) {
-        let answer = self.call(Call::Input(input), cx);
+        self.tell_key(Call::Input(input), cx);
+    }
+
+    pub(super) fn tell_key(&mut self, call: Call, cx: &mut Context<Self>) {
+        let answer = self.call(call, cx);
         cx.spawn(async move |this, cx| {
             let notice = match answer.await {
                 Ok(_) => None,

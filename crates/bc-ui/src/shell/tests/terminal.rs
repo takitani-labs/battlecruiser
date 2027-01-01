@@ -81,6 +81,7 @@ impl Host {
         shown.resize(rows, Row::default());
         let frame = Frame {
             size: self.size,
+            dialog: None,
             top: top as u64,
             oldest: if self.alternate {
                 top as u64
