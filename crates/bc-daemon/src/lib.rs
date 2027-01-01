@@ -54,10 +54,11 @@ use system::{DirBuilderExt as _, OpenOptionsExt as _};
 /// For files that nobody needs once the daemon is gone.
 const SCRATCH: &str = "scratch";
 const DATABASE: &str = "state.db";
-const USAGE: &str = "Usage: battlecruiserd serve | stop [--if-idle] | upgrades | agents | links | run --host NAME -- COMMAND [ARG...]";
+const USAGE: &str = "Usage: battlecruiserd serve | stop [--if-idle] | upgrades | agents | links | run --host NAME|auto -- COMMAND [ARG...]";
 const HELP: &str = "Run battlecruiserd agents to learn how to open threads and send messages.
 Run battlecruiserd links to add, list or sync links in the inbox.
 Run battlecruiserd run --host NAME -- COMMAND [ARG...] to check this working copy over SSH.
+Use --host auto to choose a mapped remote with the command available and spare CPU and memory.
 
   serve           Start the daemon
   stop            Stop the daemon
@@ -88,7 +89,11 @@ pub fn main_with(
         #[cfg(unix)]
         [cmd, args @ ..] if cmd == "run" => std::process::exit(machines::checks::send(args)?),
         #[cfg(unix)]
-        [cmd] if cmd == "receive-check" => std::process::exit(machines::checks::receive()?),
+        [cmd] if cmd == "receive-check" => std::process::exit(machines::checks::receive(false)?),
+        #[cfg(unix)]
+        [cmd, flag] if cmd == "receive-check" && flag == "--probe" => {
+            std::process::exit(machines::checks::receive(true)?)
+        }
         #[cfg(unix)]
         [cmd, args @ ..] if cmd == "teleport" => return machines::teleport::launch(args),
         #[cfg(unix)]

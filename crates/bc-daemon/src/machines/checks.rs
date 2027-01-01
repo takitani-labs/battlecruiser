@@ -1,14 +1,16 @@
-use super::files;
+mod client;
+
+pub use client::send;
+
+use super::{files, load};
 use crate::worktree::Git;
 use anyhow::{Context as _, Result, bail, ensure};
-use bc_proto::{Feature, PROTO, home, machines::Machines};
+use bc_proto::{Feature, PROTO, home};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::fd::AsFd as _;
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::path::{Path, PathBuf};
@@ -33,6 +35,12 @@ impl Entry {
             executable,
         }
     }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Probe {
+    proto: u32,
+    program: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -153,14 +161,18 @@ fn code(status: ExitStatus) -> i32 {
         .unwrap_or_else(|| 128 + status.signal().unwrap_or(1))
 }
 
-fn header(out: &mut impl Write, value: &impl Serialize) -> Result<()> {
-    let data = serde_json::to_vec(value)?;
+fn encode(value: &impl Serialize) -> Result<Vec<u8>> {
+    let mut data = serde_json::to_vec(value)?;
     ensure!(
         data.len() < MAX_HEADER as usize,
         "Check header exceeds 16 MiB"
     );
-    out.write_all(&data)?;
-    out.write_all(b"\n")?;
+    data.push(b'\n');
+    Ok(data)
+}
+
+fn header(out: &mut impl Write, value: &impl Serialize) -> Result<()> {
+    out.write_all(&encode(value)?)?;
     out.flush()?;
     Ok(())
 }
@@ -168,89 +180,15 @@ fn header(out: &mut impl Write, value: &impl Serialize) -> Result<()> {
 fn read_header<T: serde::de::DeserializeOwned>(input: &mut impl BufRead) -> Result<T> {
     let mut bytes = vec![];
     input.take(MAX_HEADER).read_until(b'\n', &mut bytes)?;
+    decode(bytes)
+}
+
+fn decode<T: serde::de::DeserializeOwned>(mut bytes: Vec<u8>) -> Result<T> {
     ensure!(
         bytes.pop() == Some(b'\n'),
         "Missing or oversized check header"
     );
     Ok(serde_json::from_slice(&bytes)?)
-}
-
-pub fn send(args: &[OsString]) -> Result<i32> {
-    let args = args
-        .iter()
-        .map(|a| a.to_str().context("Expected UTF-8 arguments"))
-        .collect::<Result<Vec<_>>>()?;
-    let ["--host", name, "--", command @ ..] = args.as_slice() else {
-        bail!(crate::USAGE)
-    };
-    ensure!(!command.is_empty(), crate::USAGE);
-    let home = allowed()?;
-    let machines = Machines::read(&home)?;
-    let host = machines
-        .hosts
-        .iter()
-        .find(|h| h.name == *name)
-        .context("Unknown machine")?;
-    ensure!(host.enabled, "The configured machine is disabled");
-    let root = Git::new()
-        .root(&std::env::current_dir()?)
-        .map_err(anyhow::Error::msg)?
-        .context("Run in a Git working tree")?;
-    let request = snapshot(&root, command.iter().map(|s| s.to_string()).collect())?;
-    let mut ssh = Command::new("ssh")
-        .args([
-            "-T",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ConnectTimeout=10",
-            "-o",
-            "ForwardAgent=no",
-            "-o",
-            "ControlMaster=no",
-            "-o",
-            "ControlPath=none",
-            "-o",
-            "ForkAfterAuthentication=no",
-            "-o",
-            "ClearAllForwardings=yes",
-            "--",
-            &host.ssh,
-            "battlecruiserd receive-check",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .context("Cannot start SSH")?;
-    let mut input = ssh.stdin.take().context("Missing SSH stdin")?;
-    let mut output = BufReader::new(ssh.stdout.take().context("Missing SSH stdout")?);
-    let sent = (|| -> Result<()> {
-        header(&mut input, &request)?;
-        let wanted: BTreeSet<String> = read_header(&mut output)?;
-        for name in wanted {
-            let entry = request
-                .files
-                .get(&name)
-                .context("Unexpected file request")?;
-            let (data, exec) =
-                files::read(&root, &name)?.context("File disappeared during sync")?;
-            ensure!(
-                *entry == Entry::new(&data, exec),
-                "File changed during sync: {name:?}"
-            );
-            input.write_all(&data)?;
-        }
-        input.flush()?;
-        let mut stdout = File::from(io::stdout().as_fd().try_clone_to_owned()?);
-        io::copy(&mut output, &mut stdout)?;
-        Ok(())
-    })();
-    // EOF cancels the remote process group. Keep stdin open while streaming the command's output.
-    drop(input);
-    drop(output);
-    let status = ssh.wait()?;
-    sent?;
-    Ok(code(status))
 }
 
 fn directory(path: &Path) -> Result<()> {
@@ -336,23 +274,14 @@ fn sync(
     Ok(())
 }
 
-pub fn receive() -> Result<i32> {
-    let home = allowed()?;
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&home)?;
-    let mut input = BufReader::new(io::stdin());
-    let request: Request = read_header(&mut input)?;
-    ensure!(request.proto == PROTO, "Incompatible check protocol");
+fn reserve(home: &Path, key: &str) -> Result<(PathBuf, File)> {
     ensure!(
-        request.key.len() == 64 && request.key.bytes().all(|b| b.is_ascii_hexdigit()),
+        key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()),
         "Invalid working copy key"
     );
-    let (exe, args) = request.args.split_first().context("Missing command")?;
     let checks = home.join("checks");
     directory(&checks)?;
-    let dir = checks.join(&request.key);
+    let dir = checks.join(key);
     directory(&dir)?;
     let lock = File::open(&dir)?;
     lock.try_lock()
@@ -363,6 +292,62 @@ pub fn receive() -> Result<i32> {
         !root.join(".git").try_exists()?,
         "Refusing to sync into a Git checkout"
     );
+    Ok((dir, lock))
+}
+
+fn installed(program: &str) -> bool {
+    use rustix::fs::{Access, access};
+    let executable =
+        |p: &Path| p.is_absolute() && p.is_file() && access(p, Access::EXEC_OK).is_ok();
+    if program.contains('/') {
+        return executable(Path::new(program));
+    }
+    std::env::var_os("PATH").is_some_and(|paths| {
+        std::env::split_paths(&paths).any(|dir| executable(&dir.join(program)))
+    })
+}
+
+pub fn receive(probe: bool) -> Result<i32> {
+    let home = allowed()?;
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&home)?;
+    let mut input = BufReader::new(io::stdin());
+    let reserved = if probe {
+        let probe: Probe = read_header(&mut input)?;
+        ensure!(probe.proto == PROTO, "Incompatible check protocol");
+        let available = probe.program.as_deref().is_none_or(installed);
+        let sample = available.then(load::sample).transpose()?;
+        header(&mut io::stdout().lock(), &sample)?;
+        // Only the chosen host gets the key. Reserve its directory before accepting a manifest.
+        if !available || input.fill_buf()?.is_empty() {
+            return Ok(0);
+        }
+        let key: String = read_header(&mut input)?;
+        let reservation = reserve(&home, &key);
+        header(&mut io::stdout().lock(), &reservation.is_ok())?;
+        let Ok(reservation) = reservation else {
+            return Ok(0);
+        };
+        Some(reservation)
+    } else {
+        None
+    };
+    let request: Request = read_header(&mut input)?;
+    ensure!(request.proto == PROTO, "Incompatible check protocol");
+    let (exe, args) = request.args.split_first().context("Missing command")?;
+    let (dir, _lock) = match reserved {
+        Some((dir, lock)) => {
+            ensure!(
+                dir.file_name().and_then(|s| s.to_str()) == Some(&request.key),
+                "Working copy changed"
+            );
+            (dir, lock)
+        }
+        None => reserve(&home, &request.key)?,
+    };
+    let root = dir.join("source");
     sync(&dir, &root, &request, &mut input, &mut io::stdout().lock())?;
     static CANCELLED: AtomicBool = AtomicBool::new(false);
     extern "C" fn cancel(_: libc::c_int) {

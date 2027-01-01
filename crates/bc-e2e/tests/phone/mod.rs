@@ -8,8 +8,8 @@ pub mod fake;
 mod follow;
 mod here;
 mod limits;
+mod pairing;
 mod push;
-mod secrets;
 
 use super::*;
 use rustls_pki_types::ServerName;

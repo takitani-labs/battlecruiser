@@ -32,5 +32,7 @@ Options come before ACCOUNT or THREAD. PROMPT can be "-": then it is read from s
 
 When the person asks for a remote check on a configured machine, an unrestricted agent can run
 "$BATTLECRUISERD" run --host NAME -- cargo test
+Use --host auto to choose among enabled, mapped remotes by load, preference and executable availability.
+Name the program directly so Auto can check for it. Auto never runs the command locally.
 It sends the current working files, including nonignored new files, and runs at the remote copy's root.
 Check for private content first. The command streams output and returns its exit status.

@@ -8,6 +8,9 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+#[path = "machines/auto.rs"]
+mod auto;
+
 struct Check(tempfile::TempDir);
 
 impl Check {
@@ -17,7 +20,14 @@ impl Check {
         let project = path.join("project");
         fs::create_dir(&project).unwrap();
         fs::write(project.join(".gitignore"), "ignored\n").unwrap();
-        for name in ["tracked", "deleted", ".env", ".npmrc", "ignored"] {
+        for name in [
+            "tracked",
+            "deleted",
+            ".env",
+            ".npmrc",
+            "secrets.json",
+            "ignored",
+        ] {
             fs::write(project.join(name), "original").unwrap();
         }
         for args in [
@@ -66,6 +76,10 @@ exec "$DAEMON" receive-check
     }
 
     fn run(&self, args: &[&str]) -> Command {
+        self.on("lab", args)
+    }
+
+    fn on(&self, host: &str, args: &[&str]) -> Command {
         let bin = env!("CARGO_BIN_EXE_battlecruiserd");
         let dir = self.0.path();
         let mut command = Command::new(bin);
@@ -76,7 +90,7 @@ exec "$DAEMON" receive-check
             .env("BATTLECRUISER_HOME", dir)
             .env("DAEMON", bin)
             .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
-            .args(["run", "--host", "lab", "--"])
+            .args(["run", "--host", host, "--"])
             .args(args);
         command
     }
@@ -100,6 +114,7 @@ fn machines_check_keeps_caches_and_arguments_but_never_private_files() {
     assert!(remote.starts_with(check.0.path().canonicalize().unwrap()));
     assert!(!remote.join(".env").exists());
     assert!(!remote.join(".npmrc").exists());
+    assert!(!remote.join("secrets.json").exists());
     assert!(!remote.join("ignored").exists());
     let unchanged = remote
         .join(".gitignore")

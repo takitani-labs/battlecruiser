@@ -1,0 +1,214 @@
+use super::*;
+use serde_json::{Value, json};
+use std::io::Write as _;
+
+// Supply deterministic load readings even on a saturated CI machine. The real receiver
+// handles the file transfer, command and exit code.
+fn fleet(hosts: Value) -> Check {
+    let check = Check::new();
+    let home = check.0.path();
+    let project = home.join("project").canonicalize().unwrap();
+    let mut config = json!({"hosts":hosts});
+    for host in config["hosts"].as_array_mut().unwrap() {
+        host["ssh"] = host["name"].clone();
+        if host.get("projects").is_none() {
+            host["projects"] = json!({(project.to_str().unwrap()):"/workspace"});
+        }
+    }
+    fs::write(home.join("machines.json"), config.to_string()).unwrap();
+    fs::write(
+        home.join("ssh"),
+        r#"#!/bin/sh
+set -eu
+while [ "$1" != "--" ]; do shift; done
+[ "$#" = 3 ] && [ "$3" = "battlecruiserd receive-check --probe" ] || exit 45
+export WORKER="$2" BATTLECRUISER_HOME="$HOME/$2"
+IFS= read -r probe
+printf '%s' "$probe" > "$HOME/$2.probe"
+case "$2" in
+    offline) exit 255 ;;
+    stuck) exec sleep 30 ;;
+    missing) echo null; exit 0 ;;
+    malformed) echo not-a-load; exit 0 ;;
+    busy) cpus=64 ;;
+    loaded) cpus=128; usage=96 ;;
+    small) cpus=6 ;;
+    *) cpus=16 ;;
+esac
+echo "{\"busy\":${usage:-0},\"cpus\":$cpus,\"available\":1000,\"total\":2000}"
+IFS= read -r key || exit 0
+echo "$key" > "$HOME/$2.key"
+if [ "$2" = busy ]; then echo false; exit 0; fi
+echo true
+exec "$DAEMON" receive-check
+"#,
+    )
+    .unwrap();
+    check
+}
+
+#[test]
+fn only_the_selected_machine_gets_files_and_arguments_and_failure_is_final() {
+    let check = fleet(json!([
+        {"name":"manual","preference":"manual"},
+        {"name":"disabled","enabled":false},
+        {"name":"unmapped","projects":{}},
+        {"name":"offline"}, {"name":"malformed"}, {"name":"missing"}, {"name":"loaded"},
+        {"name":"busy"}, {"name":"large"}, {"name":"small","preference":"prefer"}
+    ]));
+    let home = check.0.path();
+    fs::write(home.join("project/tracked"), "edited").unwrap();
+    fs::write(home.join("project/added"), "new").unwrap();
+    let out = check
+        .on(
+            "auto",
+            &[
+                "sh",
+                "-ec",
+                r#"test ! -e .env; cat tracked added; printf %s "$WORKER" "$1"; exit 17"#,
+                "sh",
+                "$(exit 5); *",
+            ],
+        )
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(17), "{out:?}");
+    assert_eq!(out.stdout, b"editednewsmall$(exit 5); *");
+    assert_eq!(out.stderr, b"Running on small\n");
+    for host in ["manual", "disabled", "unmapped"] {
+        assert!(!home.join(format!("{host}.probe")).exists());
+    }
+    for host in [
+        "offline",
+        "malformed",
+        "missing",
+        "loaded",
+        "busy",
+        "large",
+        "small",
+    ] {
+        let data = fs::read(home.join(format!("{host}.probe"))).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&data).unwrap(),
+            json!({
+                "proto":bc_proto::PROTO, "program":"sh"
+            })
+        );
+        assert_eq!(
+            home.join(format!("{host}.key")).exists(),
+            matches!(host, "busy" | "small")
+        );
+        assert_eq!(home.join(host).exists(), host == "small");
+    }
+}
+
+#[test]
+fn never_falls_back_to_local_or_to_an_unmapped_host() {
+    let check = fleet(
+        json!([{"name":"missing"},{"name":"unmapped","projects":{}},{"name":"busy"},{"name":"loaded"}]),
+    );
+    let out = check.on("auto", &["touch", "fallback"]).output().unwrap();
+    assert!(!out.status.success());
+    let error = String::from_utf8(out.stderr).unwrap();
+    for reason in ["command unavailable", "insufficient CPU", "directory busy"] {
+        assert!(error.contains(reason), "{error}");
+    }
+    assert!(!check.0.path().join("project/fallback").exists());
+    assert!(!check.0.path().join("unmapped.probe").exists());
+    let unmapped = Check::new();
+    let out = unmapped.on("auto", &["true"]).output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Settings > Machines"));
+    assert!(!out.status.success());
+}
+
+#[test]
+fn a_worktree_uses_its_repository_mapping_but_sends_its_own_files() {
+    let check = fleet(json!([{"name":"build"}]));
+    let home = check.0.path();
+    let worktree = home.join("branch");
+    assert!(
+        Command::new("git")
+            .env_clear()
+            .env("HOME", home)
+            .env("PATH", "/usr/bin:/bin")
+            .current_dir(home.join("project"))
+            .args(["worktree", "add", "-q", "--detach"])
+            .arg(&worktree)
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::create_dir(worktree.join("tools")).unwrap();
+    let script = worktree.join("tools/build");
+    fs::write(&script, "#!/bin/sh\ncat tracked\n").unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(worktree.join("tracked"), "branch").unwrap();
+    let out = check
+        .on("auto", &["./tools/build"])
+        .current_dir(worktree.join("tools"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"branch");
+    let out = check.on("auto", &["../outside"]).output().unwrap();
+    assert!(!out.status.success());
+}
+
+#[test]
+fn a_stalled_probe_cannot_block_another_machine() {
+    let check = fleet(json!([{"name":"stuck"},{"name":"build"}]));
+    let start = Instant::now();
+    let out = check.on("auto", &["echo", "done"]).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"done\n");
+    assert!(start.elapsed() < Duration::from_secs(15));
+}
+
+#[test]
+fn the_receiver_checks_executability_and_reserves_the_same_directory_as_named_checks() {
+    let check = Check::new();
+    let home = check.0.path();
+    let bin = env!("CARGO_BIN_EXE_battlecruiserd");
+    let probe = |name: &str, key: Option<&str>| {
+        let mut child = Command::new(bin)
+            .env_clear()
+            .env("HOME", home)
+            .env("BATTLECRUISER_HOME", home.join("remote"))
+            .env("PATH", format!("{}:/usr/bin:/bin", home.display()))
+            .args(["receive-check", "--probe"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        writeln!(
+            input,
+            "{}",
+            json!({"proto":bc_proto::PROTO, "program":name})
+        )
+        .unwrap();
+        if let Some(key) = key {
+            writeln!(input, "{}", json!(key)).unwrap();
+        }
+        drop(input);
+        let result = child.wait_with_output().unwrap();
+        assert!(result.status.success(), "{result:?}");
+        String::from_utf8(result.stdout).unwrap()
+    };
+    let tool = home.join("worker-tool");
+    fs::write(&tool, "#!/bin/sh\ntouch \"$HOME/ran\"\n").unwrap();
+    assert_eq!(probe("worker-tool", None), "null\n");
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    let load: bc_proto::machines::Load = serde_json::from_str(&probe("worker-tool", None)).unwrap();
+    assert!(load.cpus > 0);
+    assert!(!home.join("ran").exists());
+    assert!(!home.join("remote/checks").exists());
+    let result = check.run(&["pwd"]).output().unwrap();
+    assert!(result.status.success());
+    let root = String::from_utf8(result.stdout).unwrap();
+    let dir = Path::new(root.trim()).parent().unwrap();
+    let lock = fs::File::open(dir).unwrap();
+    lock.try_lock().unwrap();
+    let key = dir.file_name().unwrap().to_str().unwrap();
+    assert!(probe("/bin/sh", Some(key)).ends_with("\nfalse\n"));
+}

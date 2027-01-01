@@ -188,6 +188,10 @@ The new thread shows the original user messages and assistant replies. The first
 
 ### Run a check on a dirty working copy
 
+Run `battlecruiserd run --host auto -- cargo test` to pick a remote machine for this check. Map the project in **Settings > Machines** and update `battlecruiserd` on both ends. A linked worktree uses its own mappings if any, otherwise it uses the main repository's mappings. Auto skips disabled and manual machines. It checks for the command and ranks fresh CPU and memory readings with the same preferences as **Start on**.
+
+Auto checks the executable you name. For `sh -c 'cargo test'` it can only check `sh`. A relative command such as `./gradlew` must be executable in the files being sent. Only the selected host gets the files and arguments. If its build directory is busy, Auto tries the next machine before sending anything else. It prints the chosen name on stderr, runs the command once and never falls back to this computer.
+
 Run `battlecruiserd run --host build -- cargo test` in a Git working tree. An unrestricted agent can use `"$BATTLECRUISERD" run --host build -- cargo test`. The SSH login needs the matching `battlecruiserd` on its PATH and the tools for the command. The command runs from a private copy of the working tree root, without Git metadata or interactive input. It streams output and returns the remote exit status. Ctrl+C cancels the check. SSH failure never runs the command locally.
 
 Each run compares file hashes, sends changed contents and removes only paths managed by the previous sync. The remote SSH account keeps the copy and build caches under its Battlecruiser data directory in `checks/<key>/source`. Only one check can use a copy at a time. Use foreground commands and trusted machines. The helper runs with your remote user's permissions. It uses the data directory of the SSH login, independently of the optional forwarded socket.
