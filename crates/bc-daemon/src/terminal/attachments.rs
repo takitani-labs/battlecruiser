@@ -5,7 +5,7 @@ use bc_engine::Event;
 use bc_proto::{CallError, Content, Prompt, tag};
 use serde::{Deserialize, Serialize};
 
-/// A CLI records its own picture references. Keep the composer's text for that record only.
+/// A CLI records picture references and optional context. Restore only a matching record.
 #[derive(Serialize, Deserialize)]
 pub(super) struct Attached {
     echo: String,
@@ -13,17 +13,26 @@ pub(super) struct Attached {
 }
 
 impl Attached {
+    pub(super) fn has_pictures(&self) -> bool {
+        !self.prompt.pictures.is_empty()
+    }
+
     pub(super) fn prepare(
         prompt: Prompt,
         pictures: &Pictures,
         codex: bool,
         bracketed: bool,
+        hint: Option<&str>,
     ) -> Result<(Self, Vec<u8>), CallError> {
         check_message(&prompt)?;
         if codex && !bracketed {
             return Err(busy("Wait for Codex to enable image paste in Terminal."));
         }
-        let mut text = prompt.text.trim_start();
+        let mut text = if prompt.pictures.is_empty() {
+            &prompt.text[..]
+        } else {
+            prompt.text.trim_start()
+        };
         let mut input = Vec::new();
         let mut echo = String::new();
         for (i, picture) in prompt.pictures.iter().enumerate() {
@@ -49,8 +58,13 @@ impl Attached {
                 echo.push(' ');
             }
         }
+        let start = if codex { echo.len() } else { 0 };
+        if let Some(hint) = hint {
+            echo.push_str(hint);
+            echo.push_str("\n\n");
+        }
         echo.push_str(text);
-        let paste = if codex { text } else { &echo };
+        let paste = &echo[start..];
         if !paste.is_empty() {
             input.extend(keys::paste(paste, bracketed).as_bytes());
         }
@@ -98,8 +112,8 @@ mod tests {
             text: "[Image #1] [Image #2] compare".into(),
             pictures: vec![a, b],
         };
-        assert!(Attached::prepare(prompt.clone(), &pictures, true, false).is_err());
-        let (sent, input) = Attached::prepare(prompt.clone(), &pictures, true, true).unwrap();
+        assert!(Attached::prepare(prompt.clone(), &pictures, true, false, None).is_err());
+        let (sent, input) = Attached::prepare(prompt.clone(), &pictures, true, true, None).unwrap();
         let base = dir.path().join("with spaces");
         let png = base.join(format!("{}.png", a.id));
         let jpg = base.join(format!("{}.jpeg", b.id));
@@ -132,7 +146,8 @@ mod tests {
             text: String::new(),
             pictures: vec![picture],
         };
-        let (sent, input) = Attached::prepare(prompt.clone(), &pictures, false, false).unwrap();
+        let (sent, input) =
+            Attached::prepare(prompt.clone(), &pictures, false, false, None).unwrap();
         let path = base.join(format!("{}.png", picture.id));
         assert_eq!(
             input,
@@ -146,6 +161,6 @@ mod tests {
         );
         assert!(pending.is_none());
         fs::write(base.join(picture.id.to_string()), b"changed!").unwrap();
-        assert!(Attached::prepare(prompt, &pictures, false, true).is_err());
+        assert!(Attached::prepare(prompt, &pictures, false, true, None).is_err());
     }
 }

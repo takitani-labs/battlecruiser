@@ -10,6 +10,7 @@ use std::io::Write as _;
 use std::path::Path;
 
 enum Change {
+    AutoChecks(bool),
     Preference(usize, Option<String>, Option<Preference>),
     Add(Host),
     Replace(usize, Host),
@@ -50,6 +51,10 @@ impl Fleet {
         let mut config = self.config.clone();
         let removed = || io::Error::other("This machine was removed.");
         let edited = match change {
+            Change::AutoChecks(on) => {
+                config.auto_checks = on;
+                None
+            }
             Change::Preference(index, project, value) => {
                 let (global, overrides) = if index == 0 {
                     (&mut config.local, &mut config.local_overrides)
@@ -552,7 +557,7 @@ impl MachineSettings {
         cx.notify();
     }
 
-    fn scope(&self, cx: &Context<Self>) -> Div {
+    fn scope(&self, auto_checks: bool, cx: &Context<Self>) -> Div {
         let p = cx.palette();
         let global = self.repository.is_none();
         column()
@@ -598,12 +603,28 @@ impl MachineSettings {
                     ),
                 )
             })
-            .child(
-                div()
-                    .t12()
-                    .text_color(p.text_2)
-                    .child("Click Auto before typing in a new thread. It checks CPU and RAM once."),
-            )
+            .child(div().t12().text_color(p.text_2)
+                .child("In a new thread, click Auto before typing to choose a machine once."))
+            .when(global, |d| {
+                let fill = p.fill;
+                d.child(
+                    row()
+                        .id("auto-checks")
+                        .focus_stop(cx)
+                        .py(px(4.))
+                        .rounded(px(CONTROL))
+                        .hover(move |d| d.bg(fill))
+                        .child(check(usize::from(auto_checks), 1, cx))
+                        .child(column().flex_1().child(div().medium().child("Auto builds and tests"))
+                            .child(div().t12().text_color(p.text_2)
+                                .child("Agents decide what can run remotely. Auto compares this PC and mapped machines.")))
+                        .debug_selector(move || format!("auto checks {auto_checks}"))
+                        .tooltip(|w, cx| Tooltip::new(bc_proto::machines::CHECK_HINT).build(w, cx))
+                        .on_click(cx.listener(move |s, _, w, cx| {
+                            s.save(Ok(Change::AutoChecks(!auto_checks)), w, cx)
+                        })),
+                )
+            })
     }
 
     fn preference(
@@ -728,7 +749,7 @@ impl MachineSettings {
         let form =
             column()
                 .gap(px(10.))
-                .child(self.scope(cx))
+                .child(self.scope(f.config.auto_checks, cx))
                 .child(
                     row()
                         .border_t_1()
@@ -742,8 +763,11 @@ impl MachineSettings {
                                 .child(div().t12().text_color(p.text_2).child(
                                     local.load.map_or_else(
                                         || {
-                                            "New threads only. Remote checks skip this computer."
-                                                .to_owned()
+                                            if f.config.auto_checks {
+                                                "New threads, builds and tests".to_owned()
+                                            } else {
+                                                "New threads only".to_owned()
+                                            }
                                         },
                                         |(_, l)| format!("Last check    {}", reading(l)),
                                     ),

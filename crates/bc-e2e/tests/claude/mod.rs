@@ -68,6 +68,34 @@ fn prompt(n: u128) -> Value {
         "message": {"role": "user", "content": content}})
 }
 
+fn enable_checks(home: &Home) {
+    let project = home.path("project").canonicalize().unwrap();
+    let machines = json!({"auto_checks":true, "hosts":[
+        {"name":"builder","ssh":"build","projects":{(project.to_str().unwrap()):"/repo"}}
+    ]});
+    home.write("state/machines.json", &machines.to_string());
+}
+
+#[test]
+fn an_open_native_session_gets_the_new_auto_checks_preference_in_context() {
+    let (mut home, mut w) = start("tools");
+    w.ended();
+    enable_checks(&home);
+    assert_eq!(w.call(send(2, 1)), Reply::Done);
+    let t = w.ended();
+    assert_eq!(users(&t), ["m1", "m2"]);
+    let messages = told(&home, WORK);
+    assert_eq!(messages[0], prompt(1));
+    assert_eq!(
+        messages[1]["message"]["content"],
+        json!([
+            {"type":"text","text":machines::CHECK_HINT},
+            {"type":"text","text":"m2"}
+        ])
+    );
+    home.stop(true);
+}
+
 fn tool_started(w: &mut Window) {
     let mut t = w.open(T);
     w.fold(&mut t, |t| {

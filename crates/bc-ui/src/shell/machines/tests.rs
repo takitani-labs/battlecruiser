@@ -682,6 +682,9 @@ fn changing_weights_in_the_list_keeps_other_repositories_on_their_defaults(
     let read = || Machines::read(app._home.path()).unwrap();
     key(cx, "ctrl-,");
     press(cx, "section Machines");
+    assert!(!read().auto_checks);
+    press(cx, "auto checks false");
+    assert!(read().auto_checks);
     assert!(cx.debug_bounds("machine 0 In Auto · 1×").is_some());
     assert!(cx.debug_bounds("machine 1 In Auto · 2×").is_some());
     press(cx, "machine 1 preference Less");
@@ -692,6 +695,7 @@ fn changing_weights_in_the_list_keeps_other_repositories_on_their_defaults(
     cx.simulate_input("café");
     key(cx, "enter");
     press(cx, "machine 1 preference Normal");
+    assert!(cx.debug_bounds("auto checks true").is_none());
     press(cx, "preference Manual");
     assert!(cx.debug_bounds("machine 0 Out of Auto").is_some());
     assert!(cx.debug_bounds("machine 1 In Auto · 1×").is_some());
@@ -704,6 +708,8 @@ fn changing_weights_in_the_list_keeps_other_repositories_on_their_defaults(
     );
     assert_eq!(config.hosts[0].preference, Preference::Less);
     press(cx, "global preferences");
+    press(cx, "auto checks true");
+    assert!(!read().auto_checks);
     press(cx, "machine 1 preference Prefer");
     press(cx, "repository preferences");
     cx.simulate_input("zebra");

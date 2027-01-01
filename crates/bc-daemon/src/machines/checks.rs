@@ -5,7 +5,7 @@ pub use client::send;
 use super::{files, load};
 use crate::worktree::Git;
 use anyhow::{Context as _, Result, bail, ensure};
-use bc_proto::{Feature, PROTO, home};
+use bc_proto::{Feature, PROTO, ThreadId, home, machines::Machines};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -51,11 +51,51 @@ struct Request {
     args: Vec<String>,
 }
 
-fn allowed() -> Result<(PathBuf, Option<bc_proto::ThreadId>)> {
-    let home = home::home().context("Missing Battlecruiser home")?;
-    let caller = std::env::var_os(home::THREAD_VAR);
+fn caller(db: &rusqlite::Connection, id: ThreadId) -> Result<bc_proto::Thread> {
+    let thread = crate::db::thread(db, id)?.context("Unknown calling thread")?;
+    let account = crate::db::account(db, thread.config.account)?.context("Unknown account")?;
     ensure!(
-        caller.is_some() || std::env::var_os(home::DAEMON_VAR).is_none(),
+        thread.is_open()
+            && thread.opened_by.is_none()
+            && thread.config.teleport.is_none()
+            && thread.config.mode.is_none()
+            && account.in_use()
+            && account.mode.is_some_and(|m| m.full),
+        "Only an unrestricted agent in an open, independent thread can run remote checks"
+    );
+    Ok(thread)
+}
+
+pub(crate) fn hint(home: &Path, id: ThreadId, text: &str) -> Option<&'static str> {
+    if text.trim_start().starts_with(['/', '!', '#']) {
+        return None;
+    }
+    let machines = Machines::read(home).ok()?;
+    if !machines.auto_checks {
+        return None;
+    }
+    let db = rusqlite::Connection::open_with_flags(
+        home.join(crate::DATABASE),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .ok()?;
+    if crate::db::off(&db).ok()?.contains(&Feature::Machines) {
+        return None;
+    }
+    let thread = caller(&db, id).ok()?;
+    let cwd = crate::db::cwd(&db, id).ok()??;
+    let candidates = client::mapped(&machines, Path::new(&cwd)).or_else(|| {
+        let project = crate::db::projects(&db, Some(thread.project)).ok()?.pop()?;
+        client::mapped(&machines, Path::new(&project.path))
+    })?;
+    (!candidates.hosts.is_empty()).then_some(bc_proto::machines::CHECK_HINT)
+}
+
+fn allowed() -> Result<(PathBuf, Option<ThreadId>)> {
+    let home = home::home().context("Missing Battlecruiser home")?;
+    let calling = std::env::var_os(home::THREAD_VAR);
+    ensure!(
+        calling.is_some() || std::env::var_os(home::DAEMON_VAR).is_none(),
         "Missing calling thread"
     );
     let path = home.join(crate::DATABASE);
@@ -69,24 +109,14 @@ fn allowed() -> Result<(PathBuf, Option<bc_proto::ThreadId>)> {
             !off.contains(&Feature::Machines),
             "Machines is switched off"
         );
-        if let Some(id) = caller {
-            let id = bc_proto::ThreadId(id.to_string_lossy().parse()?);
-            let thread = crate::db::thread(&db, id)?.context("Unknown calling thread")?;
-            let account =
-                crate::db::account(&db, thread.config.account)?.context("Unknown account")?;
-            ensure!(
-                thread.is_open()
-                    && thread.opened_by.is_none()
-                    && thread.config.mode.is_none()
-                    && account.in_use()
-                    && account.mode.is_some_and(|m| m.full),
-                "Only an unrestricted agent in an open, independent thread can run remote checks"
-            );
+        if let Some(id) = calling {
+            let id = ThreadId(id.to_string_lossy().parse()?);
+            caller(&db, id)?;
             crate::agents::check_access(&home::socket(&home), id)?;
             return Ok((home, Some(id)));
         }
     } else {
-        ensure!(caller.is_none(), "No daemon data for the calling agent");
+        ensure!(calling.is_none(), "No daemon data for the calling agent");
     }
     Ok((home, None))
 }

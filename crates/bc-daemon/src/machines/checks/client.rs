@@ -10,6 +10,7 @@ use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Write as _};
 use std::os::fd::AsFd as _;
+use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -147,29 +148,43 @@ async fn report(socket: PathBuf, thread: ThreadId, machine: String) -> io::Resul
     }
 }
 
-fn candidates<'a>(machines: &'a Machines, root: &Path) -> Result<Vec<(&'a Host, Preference)>> {
-    let mapped = |path: &Path| {
-        machines
-            .hosts
-            .iter()
-            .enumerate()
-            .filter_map(|(i, host)| {
-                let local = host.projects.keys().find(|key| Path::new(key) == path)?;
-                Some((host, machines.preference(i + 1, Some(local))))
-            })
-            .collect::<Vec<_>>()
-    };
-    let mut hosts = mapped(root);
-    if hosts.is_empty() {
+pub(super) struct Candidates<'a> {
+    local: Preference,
+    pub(super) hosts: Vec<(&'a Host, Preference)>,
+}
+
+pub(super) fn mapped<'a>(machines: &'a Machines, path: &Path) -> Option<Candidates<'a>> {
+    let key = machines
+        .hosts
+        .iter()
+        .flat_map(|h| h.projects.keys())
+        .find(|key| Path::new(key) == path)?;
+    let hosts = machines
+        .hosts
+        .iter()
+        .enumerate()
+        .filter_map(|(i, host)| {
+            let preference = machines.preference(i + 1, Some(key));
+            (host.enabled && host.projects.contains_key(key) && preference != Preference::Manual)
+                .then_some((host, preference))
+        })
+        .collect();
+    Some(Candidates {
+        local: machines.preference(0, Some(key)),
+        hosts,
+    })
+}
+
+fn candidates<'a>(machines: &'a Machines, root: &Path) -> Result<Candidates<'a>> {
+    let found = if let Some(here) = mapped(machines, root) {
+        Some(here)
+    } else {
         let repository = make::repository(&Git::new(), root).map_err(anyhow::Error::msg)?;
-        hosts = mapped(&repository);
-    }
-    hosts.retain(|(h, preference)| h.enabled && *preference != Preference::Manual);
-    ensure!(
-        !hosts.is_empty(),
+        mapped(machines, &repository)
+    };
+    found.filter(|c| !c.hosts.is_empty()).context(
         "No automatic destination for this project. Map it to an enabled machine in Settings > Machines and choose a preference other than Manual."
-    );
-    Ok(hosts)
+    )
 }
 
 fn program(request: &Request) -> Result<Option<String>> {
@@ -208,11 +223,20 @@ async fn sample(
     Ok((score, connection))
 }
 
-async fn choose(hosts: &[(&Host, Preference)], request: &Request) -> Result<Connection> {
+async fn choose(
+    candidates: Candidates<'_>,
+    compare_local: bool,
+    request: &Request,
+) -> Result<Option<Connection>> {
+    let Candidates { local, hosts } = candidates;
     let probe = &Probe {
         proto: request.proto,
         program: program(request)?,
     };
+    let here = (compare_local
+        && local != Preference::Manual
+        && probe.program.as_deref().is_none_or(super::installed))
+    .then(|| tokio::task::spawn_blocking(super::load::sample));
     let deadline = Instant::now() + PROBE_WAIT;
     let mut samples = stream::iter(hosts.iter().enumerate())
         .map(|(index, &host)| async move { (index, sample(host, probe, deadline).await) })
@@ -226,8 +250,20 @@ async fn choose(hosts: &[(&Host, Preference)], request: &Request) -> Result<Conn
             Err(e) => errors.push(format!("{name}: {e}")),
         }
     }
+    let local_score = match here {
+        Some(task) => Some(
+            task.await?
+                .ok()
+                .and_then(|load| load.score(local))
+                .unwrap_or(0.),
+        ),
+        None => None,
+    };
     ready.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-    for (_, index, sampled, mut connection) in ready {
+    for (score, index, sampled, mut connection) in ready {
+        if local_score.is_some_and(|here| here >= score) {
+            return Ok(None);
+        }
         let name = &hosts[index].0.name;
         if sampled.elapsed() >= FRESH {
             errors.push(format!("{name}: stale load reading"));
@@ -237,11 +273,14 @@ async fn choose(hosts: &[(&Host, Preference)], request: &Request) -> Result<Conn
         match timeout(Duration::from_secs(2), reserve).await {
             Ok(Ok(true)) => {
                 eprintln!("Running on {name}");
-                return Ok(connection);
+                return Ok(Some(connection));
             }
             Ok(Ok(false)) => errors.push(format!("{name}: build directory busy or unavailable")),
             _ => errors.push(format!("{name}: could not reserve the build directory")),
         }
+    }
+    if local_score.is_some() {
+        return Ok(None);
     }
     bail!(
         "No remote machine available for this check. {}",
@@ -254,8 +293,10 @@ pub fn send(args: &[OsString]) -> Result<i32> {
         .iter()
         .map(|a| a.to_str().context("Expected UTF-8 arguments"))
         .collect::<Result<Vec<_>>>()?;
-    let ["--host", name, "--", command @ ..] = args.as_slice() else {
-        bail!(crate::USAGE)
+    let (name, command) = match args.as_slice() {
+        ["--host", name, "--", command @ ..] => (Some(*name), command),
+        ["--auto", "--", command @ ..] => (None, command),
+        _ => bail!(crate::USAGE),
     };
     ensure!(command.first().is_some_and(|s| !s.is_empty()), crate::USAGE);
     let (home, thread) = allowed()?;
@@ -266,18 +307,28 @@ pub fn send(args: &[OsString]) -> Result<i32> {
         .context("Run in a Git working tree")?;
     enum Target<'a> {
         Named(&'a Host),
-        Auto(Vec<(&'a Host, Preference)>),
+        Auto(Candidates<'a>),
     }
-    let target = if *name == "auto" {
-        Target::Auto(candidates(&machines, &root)?)
-    } else {
+    let target = if let Some(name) = name.filter(|n| *n != "auto") {
         let host = machines
             .hosts
             .iter()
-            .find(|h| h.name == *name)
+            .find(|h| h.name == name)
             .context("Unknown machine")?;
         ensure!(host.enabled, "The configured machine is disabled");
         Target::Named(host)
+    } else {
+        if name.is_none() {
+            ensure!(
+                machines.auto_checks,
+                "Auto builds and tests is off in Settings > Machines. Run the command directly to keep it local."
+            );
+            ensure!(
+                root == std::env::current_dir()?,
+                "Run --auto at the Git root so paths match on every machine"
+            );
+        }
+        Target::Auto(candidates(&machines, &root)?)
     };
     let request = snapshot(&root, command.iter().map(|s| s.to_string()).collect())?;
     tokio::runtime::Builder::new_current_thread()
@@ -286,7 +337,18 @@ pub fn send(args: &[OsString]) -> Result<i32> {
         .block_on(async {
             let connection = match target {
                 Target::Named(host) => Connection::open(host, false)?,
-                Target::Auto(hosts) => choose(&hosts, &request).await?,
+                Target::Auto(candidates) => {
+                    match choose(candidates, name.is_none(), &request).await? {
+                        Some(connection) => connection,
+                        None => {
+                            eprintln!("Running on this computer");
+                            return Err(std::process::Command::new(command[0])
+                                .args(&command[1..])
+                                .exec()
+                                .into());
+                        }
+                    }
+                }
             };
             connection
                 .run(&root, &request, thread.map(|id| (home::socket(&home), id)))

@@ -31,11 +31,12 @@ case "$2" in
     missing) echo null; exit 0 ;;
     malformed) echo not-a-load; exit 0 ;;
     busy) cpus=64 ;;
+    huge) cpus=1000000; ram=1000000000000000 ;;
     loaded) cpus=128; usage=96 ;;
     small) cpus=6 ;;
     *) cpus=16 ;;
 esac
-echo "{\"busy\":${usage:-0},\"cpus\":$cpus,\"available\":1000,\"total\":2000}"
+echo "{\"busy\":${usage:-0},\"cpus\":$cpus,\"available\":${ram:-1000},\"total\":${ram:-2000}}"
 IFS= read -r key || exit 0
 echo "$key" > "$HOME/$2.key"
 if [ "$2" = busy ]; then echo false; exit 0; fi
@@ -45,6 +46,70 @@ exec "$DAEMON" receive-check
     )
     .unwrap();
     check
+}
+
+#[test]
+fn automatic_checks_compare_local_capacity_and_never_repeat_a_failed_command() {
+    let check = fleet(json!([{"name":"huge"}]));
+    let home = check.0.path();
+    let path = home.join("machines.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let run = || {
+        check
+            .invoke(
+                &["--auto"],
+                &[
+                    "sh",
+                    "-c",
+                    r#"echo "${WORKER:-here}" >> "$HOME/attempts"; exit 17"#,
+                ],
+            )
+            .output()
+            .unwrap()
+    };
+    assert!(!run().status.success());
+    assert!(!home.join("huge.probe").exists());
+    assert!(!home.join("attempts").exists());
+    config["auto_checks"] = json!(true);
+    fs::write(&path, config.to_string()).unwrap();
+    let out = run();
+    assert_eq!(out.status.code(), Some(17), "{out:?}");
+    assert_eq!(out.stderr, b"Running on huge\n");
+    assert_eq!(fs::read_to_string(home.join("attempts")).unwrap(), "huge\n");
+}
+
+#[test]
+fn local_checks_keep_the_checkout_and_respect_manual_in_a_linked_worktree() {
+    let check = fleet(json!([{"name":"missing"},{"name":"offline"}]));
+    let home = check.0.path();
+    let path = home.join("machines.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let project = home.join("project").canonicalize().unwrap();
+    let branch = add_worktree(home);
+    let key = project.to_str().unwrap();
+    config["auto_checks"] = json!(true);
+    config["local"] = json!("manual");
+    let run = || {
+        check
+            .invoke(
+                &["--auto"],
+                &["sh", "-c", "test -f .git && echo local >> ran"],
+            )
+            .current_dir(&branch)
+            .output()
+            .unwrap()
+    };
+    fs::write(&path, config.to_string()).unwrap();
+    assert!(!run().status.success());
+    assert!(!branch.join("ran").exists());
+    config["local_overrides"] = json!({(key):"normal"});
+    fs::write(&path, config.to_string()).unwrap();
+    let out = run();
+    assert!(out.status.success(), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Running on this computer"));
+    assert_eq!(fs::read_to_string(branch.join("ran")).unwrap(), "local\n");
+    assert!(!home.join("missing.key").exists());
+    assert!(!project.join("ran").exists());
 }
 
 #[test]

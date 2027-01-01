@@ -153,7 +153,7 @@ Click **Add mapping** for each project you want to start or continue on that mac
 
 Click **Auto** before typing in a new thread. It chooses once. A machine marked **In Auto** can compete when the project and account match. **Manual** leaves it out. Existing threads stay where they are.
 
-Set the weight for each machine directly in the list. **Global** sets the defaults. Choose **Repository**, search by name or path and change only the machines you want to treat differently for that project. Click **Global** in a machine's row to return to the default shown there. Changes take effect immediately for new Auto choices and `run --host auto`. Remote checks never run on this computer.
+Set the weight for each machine directly in the list. **Global** sets the defaults. Choose **Repository**, search by name or path and change only the machines you want to treat differently for that project. Click **Global** in a machine's row to return to the default shown there. Changes apply to the next Auto choice for a thread or a check.
 
 The window and the command line share `machines.json` in the local data directory (`$BATTLECRUISER_HOME`, normally `~/.local/share/battlecruiser`). If you edit the file by hand, reopen the window to load it. For example, this configuration favors `build` over the local computer and connects to `lab` on demand.
 
@@ -193,6 +193,12 @@ Choose **Continue on** and then **Copy and continue**. The source stays open. Th
 The new thread shows the original user messages and assistant replies. The first prompt receives recent text through the usual 32 KiB context block. No vendor session, tool results, database, account home or sign-in travels. Limits are 10,000 messages, 4 MiB of conversation and 16 MiB of file changes. Git can hide tracked edits with `assume-unchanged` or `skip-worktree`, so continuation refuses those checkouts. If the connection drops during import, check the destination list before retrying.
 
 ### Run a check on a dirty working copy
+
+Turn on **Settings > Machines > Global > Auto builds and tests** to let agents choose which heavy checks can run elsewhere. This applies to mapped projects on this computer. Hover over the option to read the instruction. The next ordinary message in Native or Hybrid gives it to the eligible agent once per process, including in an open conversation. In Hybrid it travels with your message. The CLI can keep it in its own history. Battlecruiser keeps your original text. It leaves commands typed in a terminal alone.
+
+For a suitable check the agent runs `battlecruiserd run --auto -- cargo test` at the Git root. Auto compares this computer with mapped remotes using the same weights as new threads. This computer wins ties. If no remote is available, the command can still run here when installed and the local preference allows it. The helper checks the switch again on each call. Turning it off prevents further automatic transfers. It leaves running checks alone.
+
+Use trusted machines. A remote check sends files and arguments to the selected computer and leaves build output there. Keep a build local when you need its artifacts here. Run checks that depend on local services, credentials or Git metadata directly.
 
 Run `battlecruiserd run --host auto -- cargo test` to pick a remote machine for this check. When an agent runs the command, **Check** and the machine name appear in that thread's header until the command ends. The agent stays on its original machine. Map the project in **Settings > Machines** and update `battlecruiserd` on both ends. A linked worktree uses its own mappings if any, otherwise it uses the main repository's mappings. Auto skips disabled and manual machines. It checks for the command and ranks fresh CPU and memory readings with the same preferences as **Start on**.
 

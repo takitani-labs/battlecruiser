@@ -80,6 +80,10 @@ exec "$DAEMON" receive-check
     }
 
     fn on(&self, host: &str, args: &[&str]) -> Command {
+        self.invoke(&["--host", host], args)
+    }
+
+    fn invoke(&self, target: &[&str], args: &[&str]) -> Command {
         let bin = env!("CARGO_BIN_EXE_battlecruiserd");
         let dir = self.0.path();
         let mut command = Command::new(bin);
@@ -90,7 +94,9 @@ exec "$DAEMON" receive-check
             .env("BATTLECRUISER_HOME", dir)
             .env("DAEMON", bin)
             .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
-            .args(["run", "--host", host, "--"])
+            .arg("run")
+            .args(target)
+            .arg("--")
             .args(args);
         command
     }

@@ -6,9 +6,13 @@ use std::path::Path;
 
 const MAX_BYTES: usize = 1024 * 1024;
 
+pub const CHECK_HINT: &str = r#"Battlecruiser Auto is on for builds and tests. For heavy checks that can run on a mapped machine, use "${BATTLECRUISERD:-battlecruiserd}" run --auto -- COMMAND from the Git root. It compares local and remote load. Remote copies include nonignored new files. Keep checks local if they need secrets, Git metadata, local services or local build output. Never send private data."#;
+
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Machines {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_checks: bool,
     #[serde(default)]
     pub local: Preference,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

@@ -31,6 +31,13 @@ use tokio::time::{Instant, sleep_until};
 
 const MAX_LINE: usize = 80 * 1024 * 1024;
 
+#[cfg(unix)]
+pub(crate) use crate::machines::checks::hint as check_hint;
+#[cfg(not(unix))]
+pub(crate) fn check_hint(_: &Path, _: ThreadId, _: &str) -> Option<&'static str> {
+    None
+}
+
 /// What there is for every agent.
 pub struct Known {
     pub engines: Engines,
@@ -587,8 +594,26 @@ async fn supervise(
     let mut stage = Stage::Running;
     let mut deadline = Instant::now();
     let mut leaves = pending.contains(&Control::Leave);
+    let id = events.id;
+    let mut hinted = false;
+    let mut context = |mut what| {
+        if !hinted
+            && let Control::Message {
+                history, prompt, ..
+            } = &mut what
+            && let Some(text) = check_hint(&known.home, id, &prompt.text)
+        {
+            if let Some(before) = history {
+                before.insert_str(0, &format!("{text}\n\n"));
+            } else {
+                *history = Some(text.to_owned());
+            }
+            hinted = true;
+        }
+        what
+    };
     for what in pending {
-        (protocol, cx) = tell(protocol, what, pictures, &known.home, cx).await;
+        (protocol, cx) = tell(protocol, context(what), pictures, &known.home, cx).await;
     }
     let left = loop {
         for line in cx.lines.drain(..) {
@@ -634,7 +659,7 @@ async fn supervise(
                 Some(what @ (Control::Command(_) | Control::Message { .. }))
                     if stage == Stage::Running =>
                 {
-                    (protocol, cx) = tell(protocol, what, pictures, &known.home, cx).await;
+                    (protocol, cx) = tell(protocol, context(what), pictures, &known.home, cx).await;
                 }
                 Some(Control::Leave) if stage == Stage::Running => {
                     cx.events.extend(outside.settle().await);

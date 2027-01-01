@@ -7,7 +7,6 @@ use crate::core::{
     interactive::{Claim, News, busy},
 };
 use crate::handover::Fd;
-use crate::pictures::Pictures;
 use alacritty_terminal::term::TermMode;
 use bc_engine::{Event, Launch};
 use bc_engine_claude::Claude;
@@ -111,6 +110,8 @@ pub(super) struct Follow {
     fresh: bool,
     #[serde(default)]
     hybrid_prompt: bool,
+    #[serde(default)]
+    checks_hint_sent: bool,
     #[serde(default)]
     first: Option<Prompt>,
     #[serde(default)]
@@ -236,7 +237,8 @@ impl Follow {
         &mut self,
         prompt: Prompt,
         mode: TermMode,
-        pictures: &Pictures,
+        terminals: &Terminals,
+        id: ThreadId,
     ) -> Result<Vec<u8>, CallError> {
         if self.prompt().is_some() {
             return Err(busy("Answer the agent's request before sending a message."));
@@ -244,7 +246,9 @@ impl Follow {
         if self.detached
             || self.switching
             || self.keys.draft
-            || (self.attached.is_some() || !prompt.pictures.is_empty()) && self.keys.submitted != 0
+            || (self.attached.as_ref().is_some_and(Attached::has_pictures)
+                || !prompt.pictures.is_empty())
+                && self.keys.submitted != 0
         {
             return Err(busy(
                 "Check the prompt in Terminal before sending a message.",
@@ -264,22 +268,38 @@ impl Follow {
                 "Open Terminal to check the prompt. The agent has not enabled multiline paste.",
             ));
         }
-        let mut bytes = if prompt.pictures.is_empty() {
-            self.attached = None;
+        let hint = if !self.checks_hint_sent
+            && self.keys.submitted == 0
+            && mode.contains(TermMode::BRACKETED_PASTE)
+            && text.len() + bc_proto::machines::CHECK_HINT.len() + 16 < MAX_UNREAD
+        {
+            terminals
+                .screens
+                .parent()
+                .and_then(|home| crate::agent::check_hint(home, id, text))
+        } else {
+            None
+        };
+        let mut bytes = if prompt.pictures.is_empty() && hint.is_none() {
+            if self.keys.submitted == 0 {
+                self.attached = None;
+            }
             let paste = KeyInput::Paste(prompt.text);
             self.keys.typed(&paste);
             keys::bytes(paste, mode)
         } else {
             let (sent, bytes) = Attached::prepare(
                 prompt,
-                pictures,
+                &terminals.pictures,
                 matches!(self.journal, Journal::Codex(_)),
                 mode.contains(TermMode::BRACKETED_PASTE),
+                hint,
             )?;
             if bytes.len() > MAX_UNREAD {
                 return Err(busy("The message and picture paths must fit in 1 MB."));
             }
             self.attached = Some(sent);
+            self.checks_hint_sent |= hint.is_some();
             self.keys.draft = true;
             self.keys.command = false;
             self.keys.confirmation = false;
@@ -567,6 +587,7 @@ pub fn run(
                         keys: InputState::default(),
                         fresh,
                         hybrid_prompt: false,
+                        checks_hint_sent: false,
                         first,
                         attached: None,
                         behind: false,
@@ -807,7 +828,7 @@ impl Session {
                             "The first message was not sent. Check the agent terminal before trying again.",
                         ))
                     } else {
-                        agent.submit(prompt, self.emulator.mode(), &terminals.pictures)
+                        agent.submit(prompt, self.emulator.mode(), terminals, id)
                     };
                     match result {
                         Ok(bytes) => {
@@ -1091,7 +1112,7 @@ impl Session {
                         "Wait for the agent to receive the first message.",
                     )));
                 }
-                match agent.submit(prompt.clone(), self.emulator.mode(), &terminals.pictures) {
+                match agent.submit(prompt.clone(), self.emulator.mode(), terminals, id) {
                     Ok(bytes) => {
                         self.used = true;
                         self.input.extend(bytes);

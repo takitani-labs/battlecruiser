@@ -747,6 +747,71 @@ fn closing_an_active_terminal_waits_for_confirmation_and_keeps_saved_messages() 
 }
 
 #[test]
+fn auto_checks_in_hybrid_keep_the_original_message_and_do_not_repeat() {
+    let text = format!("{}\n\ncheck this", machines::CHECK_HINT);
+    let first = format!("\x1b[200~{text}\x1b[201~\r");
+    let second = "\x1b[200~another\x1b[201~\r";
+    let script = format!(
+        r#"#!/bin/sh
+set -eu
+while [ "$1" != --session-id ]; do shift; done
+dir="$CLAUDE_CONFIG_DIR/projects/$(printf %s "$PWD" | tr -c 'a-zA-Z0-9' '-')"
+mkdir -p "$dir"
+stty raw -echo
+printf '\033[?2004hready'
+head -c{} > "$HOME/typed"
+echoing() {{
+  printf '%s\n' "$1" '{{"type":"assistant","message":{{"content":[{{"type":"text","text":"ok"}}],"stop_reason":"end_turn"}}}}' '{{"type":"system","subtype":"turn_duration"}}' >> "$file"
+}}
+file="$dir/$2.jsonl"
+echoing '{}'
+head -c{} >> "$HOME/typed"
+echoing '{{"type":"user","message":{{"content":"another"}}}}'
+exec sleep 60
+"#,
+        first.len(),
+        json!({"type":"user","message":{"content":text}}),
+        second.len()
+    );
+    let (mut home, mut w, project) = prepared(&script, true);
+    enable_checks(&home);
+    assert_eq!(
+        w.call(Call::StartInteractive {
+            project,
+            request: RequestId::new_v4(),
+            config: config(1),
+            was: Prompt::default(),
+            prompt: "check this".into(),
+            worktree: true,
+        }),
+        Reply::Thread(T)
+    );
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| {
+        t.page.turns.first().is_some_and(|turn| turn.end.is_some())
+    });
+    assert_eq!(users(&t), ["check this"]);
+    assert!(t.live.pending.is_empty());
+    let instance = t.live.interactive.unwrap().instance;
+    let call = |call| Call::AgentTerminal { instance, call };
+    w.call(call(Pty::Show(SIZE)));
+    assert_eq!(w.call(call(Pty::Submit("another".into()))), Reply::Done);
+    w.fold(&mut t, |t| {
+        t.page.turns.get(1).is_some_and(|turn| turn.end.is_some())
+    });
+    assert_eq!(users(&t), ["check this", "another"]);
+    assert_eq!(home.read("typed"), format!("{first}{second}"));
+    assert_eq!(
+        w.call(Call::CloseThread {
+            thread: T,
+            stop: false
+        }),
+        Reply::Done
+    );
+    home.stop(true);
+}
+
+#[test]
 fn hybrid_waits_for_the_cli_to_enable_paste_before_sending_the_first_message() {
     let script = r#"#!/bin/sh
 set -eu
