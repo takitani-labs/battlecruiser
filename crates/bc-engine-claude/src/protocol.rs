@@ -7,7 +7,7 @@ use crate::{
     texts,
 };
 use bc_engine::{Command, Cx, Event, Protocol, frame, mode_in_words, rows::Paths};
-use bc_proto::{Failure, Notice, Outcome};
+use bc_proto::{Failure, Notice, Outcome, Quota, Used};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::HashMap, time::Duration};
@@ -294,6 +294,24 @@ impl Wire {
                 cx,
             ),
             "result" => self.result(frame, cx),
+            "rate_limit_event" => {
+                let windows = &frame["rate_limit_info"]["unifiedWindows"];
+                let used = |name: &str| {
+                    let window = &windows[name];
+                    let renews = window["resetsAt"].as_i64();
+                    Some(Used::new(
+                        window["utilization"].as_f64()? * 100.,
+                        renews.and_then(|s| s.checked_mul(1000)),
+                    ))
+                };
+                let quota = Quota {
+                    short: used("five_hour"),
+                    long: used("seven_day"),
+                };
+                if quota != Quota::default() {
+                    cx.events.push(Event::Quota(quota));
+                }
+            }
             _ => {}
         }
     }

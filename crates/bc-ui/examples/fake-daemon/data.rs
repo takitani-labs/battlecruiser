@@ -559,6 +559,16 @@ pub fn world(
             .into(),
             full: *name != "client-max",
         }),
+        quota: match *agent {
+            "Claude" | "Codex" => Some(Quota {
+                short: None,
+                long: Some(Used {
+                    percent: (i * 37 % 100) as u8,
+                    renews: Some(now() + (i as i64 * 5 % 7 + 1) * 20 * 60 * MINUTE),
+                }),
+            }),
+            _ => None,
+        },
     };
     let mut world = World {
         off: BTreeSet::new(),
@@ -573,6 +583,7 @@ pub fn world(
             .collect(),
         search: Some(true),
         in_worktrees: true,
+        skills: vec![Skill::Yamato.usual()],
         accounts: names.enumerate().map(account).collect(),
         signed_in: BTreeSet::new(),
         projects: vec![],
@@ -783,6 +794,7 @@ pub fn world(
             highlights_more,
             suggestion: None,
             opened_by: None,
+            approach: Default::default(),
         };
         world.threads.insert(id, thread);
         write(&mut world, id, account, since, rows, agents);

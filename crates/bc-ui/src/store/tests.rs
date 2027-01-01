@@ -323,6 +323,7 @@ fn account(id: i64, agent: &str) -> Account {
         defaults: Defaults::default(),
         limited_until: None,
         mode: None,
+        quota: None,
     }
 }
 

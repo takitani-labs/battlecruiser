@@ -66,6 +66,7 @@ struct World {
     replies: Vec<QuickReply>,
     search: Option<bool>,
     in_worktrees: bool,
+    skills: Vec<SkillSetup>,
     accounts: Vec<Account>,
     /// Somebody tried to.
     signed_in: BTreeSet<AccountId>,
@@ -409,11 +410,12 @@ impl World {
                     accounts: self.accounts.clone(),
                     search: self.search,
                     in_worktrees: self.in_worktrees,
+                    skills: self.skills.clone(),
                     projects: self.projects.clone(),
                     threads: self.threads.values().cloned().collect(),
                     interrupted: self.interrupted.clone(),
                     links_inbox: self.links.inbox_count(),
-                }))
+}))
             }
             Call::Switch { feature, on, stop } => {
                 if feature == Feature::Terminal
@@ -570,8 +572,8 @@ impl World {
                 client.follows.remove(&of);
                 Ok(Reply::Done)
             }
-            Call::Start { request, project, config, prompt, was, worktree }
-            | Call::StartInteractive { request, project, config, prompt, was, worktree } => {
+            Call::Start { request, project, config, prompt, was, worktree, approach }
+            | Call::StartInteractive { request, project, config, prompt, was, worktree, approach } => {
                 if worktree && let Err(error) = changes::cannot_start(&prompt) {
                     return (Err(error), None);
                 }
@@ -601,6 +603,7 @@ impl World {
                     highlights_more: 0,
                     suggestion: None,
                     opened_by: None,
+                    approach: approach.unwrap_or_else(|| self.skills[0].approach()),
                 };
                 self.threads.insert(id, thread);
                 self.transcripts.insert(id, Transcript::default());
@@ -1034,6 +1037,19 @@ impl World {
             | Call::Hear
             | Call::StopListening { .. }
             | Call::WriteDown { .. } => Err(not_found("microphone")),
+            Call::SetSkill(setup) => setup.check().map(|()| {
+                self.skills = vec![setup];
+                self.tell(ServerMsg::Skills(self.skills.clone()), None);
+                Reply::Done
+            }),
+            Call::SetApproach { thread, approach } => {
+                if let Some(thread) = self.threads.get_mut(&thread) {
+                    thread.approach = approach;
+                    let thread = thread.clone();
+                    self.tell(ServerMsg::Thread(thread), None);
+                }
+                Ok(Reply::Done)
+            }
             Call::AgentHint => Ok(Reply::AgentHint(self.agent_hint.clone())),
             Call::SetAgentHint(hint) => {
                 self.agent_hint = hint.clone();

@@ -3,7 +3,8 @@
 use anyhow::{Context as _, Result, bail, ensure};
 use bc_proto::home::{self, THREAD_VAR};
 use bc_proto::{
-    AccountId, Answer, AskId, Call, ClientMsg, Config, PROTO, Prompt, RequestId, ThreadId, encode,
+    Account, AccountId, Answer, Approach, AskId, Call, ClientMsg, Config, Lineup, PROTO, Prompt,
+    RequestId, Seat, SkillSetup, Thread, ThreadId, encode, slug,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -25,9 +26,11 @@ pub fn main(args: &[OsString]) -> Result<()> {
                 .ok()
                 .and_then(|id| id.parse().ok());
             let own = own.context("This works only for the agent of a Battlecruiser thread")?;
-            let mut said = Daemon::connect(&socket, own)?
-                .run(command, options)?
-                .to_string();
+            let mut daemon = Daemon::connect(&socket, own)?;
+            let mut said = match *command {
+                "skill" => daemon.skill(options.words)?,
+                _ => daemon.run(command, options)?.to_string(),
+            };
             said.push('\n');
             said
         }
@@ -40,6 +43,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
 struct Options<'a> {
     model: Option<String>,
     effort: Option<String>,
+    except: Vec<i64>,
     wait: bool,
     words: &'a [&'a str],
 }
@@ -62,6 +66,11 @@ impl<'a> Options<'a> {
                     options.effort = Some((*effort).into());
                     rest
                 }
+                ["--except", id, rest @ ..] => {
+                    let id = id.parse().context("That is no id of an account")?;
+                    options.except.push(id);
+                    rest
+                }
                 [unknown, ..] if unknown.starts_with("--") => bail!("Unknown option {unknown}"),
                 words => {
                     options.words = words;
@@ -77,6 +86,7 @@ struct Daemon {
     own: i64,
     calls: u64,
     accounts: Value,
+    skills: Vec<SkillSetup>,
     threads: BTreeMap<i64, Value>,
 }
 
@@ -101,6 +111,7 @@ impl Daemon {
             own,
             calls: 0,
             accounts: Value::Null,
+            skills: vec![],
             threads: BTreeMap::new(),
         };
         daemon.send(&ClientMsg::Hello {
@@ -126,6 +137,7 @@ impl Daemon {
             "The person turned this off in the settings of Battlecruiser"
         );
         daemon.accounts = shell["accounts"].take();
+        daemon.skills = serde_json::from_value(shell["skills"].take())?;
         if let Value::Array(threads) = shell["threads"].take() {
             threads.into_iter().for_each(|thread| daemon.know(thread));
         }
@@ -194,11 +206,15 @@ impl Daemon {
                 let open = threads.filter(|t| t["closed"].is_null() && t["project"] == *project);
                 Ok(open.map(|t| self.about(t)).collect())
             }
-            ("start", [account, prompt @ ..]) => {
+            ("start", [who, prompt @ ..]) => {
+                let (account, model, effort) = match self.stage(who, &options.except)? {
+                    Some((account, seat)) => (account, seat.model, seat.effort),
+                    None => (self.account(who)?, None, None),
+                };
                 let config = Config {
-                    account: self.account(account)?,
-                    model: options.model,
-                    effort: options.effort,
+                    account,
+                    model: options.model.or(model),
+                    effort: options.effort.or(effort),
                     teleport: None,
                     ultracode: false,
                     mode: None,
@@ -268,6 +284,84 @@ impl Daemon {
                 "Unknown command or wrong arguments. Run agents without any to see how they go"
             ),
         }
+    }
+
+    /// The skill and the line-up that somebody named, or else those of this thread.
+    fn lineup(&self, skill: &str, lineup: &str) -> Result<(&SkillSetup, &Lineup)> {
+        let on = self.skills.iter().filter(|s| s.on);
+        let setup = on.clone().find(|s| s.skill.id() == skill);
+        let setup = setup.with_context(|| {
+            let known: Vec<_> = on.map(|s| s.skill.id()).collect();
+            format!("The skill {skill} is not switched on in Battlecruiser. On are: {known:?}")
+        })?;
+        let found = if lineup.is_empty() {
+            let own = &self.threads.get(&self.own).context("This thread is gone")?["approach"];
+            match serde_json::from_value(own.clone()) {
+                Ok(Approach::With(of, id)) if of == setup.skill => setup.lineup(id),
+                _ => setup.lineups.first(),
+            }
+        } else {
+            setup.named(lineup)
+        };
+        let found = found.with_context(|| {
+            let known: Vec<_> = setup.lineups.iter().map(|l| slug(&l.name)).collect();
+            format!("There is no line-up {lineup}. There are: {known:?}")
+        })?;
+        Ok((setup, found))
+    }
+
+    fn skill(&self, words: &[&str]) -> Result<String> {
+        let (skill, lineup) = match words {
+            [skill, lineup @ ..] => (*skill, lineup.join(" ")),
+            [] => bail!("Which skill? Run agents without any words to see how this goes"),
+        };
+        let accounts: Vec<Account> = serde_json::from_value(self.accounts.clone())?;
+        let (setup, lineup) = self.lineup(skill, &lineup)?;
+        Ok(setup.guide(lineup, &accounts))
+    }
+
+    /// Who does `skill:line-up:stage` now.
+    fn stage(&self, name: &str, except: &[i64]) -> Result<Option<(AccountId, Seat)>> {
+        let parts: Vec<_> = name.split(':').collect();
+        let (skill, lineup, stage) = match parts[..] {
+            [skill, lineup, stage] => (skill, lineup, stage),
+            [skill, stage] => (skill, "", stage),
+            _ => return Ok(None),
+        };
+        if !self.skills.iter().any(|s| s.skill.id() == skill) {
+            return Ok(None);
+        }
+        let (_, lineup) = self.lineup(skill, lineup)?;
+        let seat = lineup.seats.get(stage).with_context(|| {
+            let known: Vec<_> = lineup.seats.keys().collect();
+            format!("{} has no stage {stage}. It has: {known:?}", lineup.name)
+        })?;
+        let accounts: Vec<Account> = serde_json::from_value(self.accounts.clone())?;
+        let threads = self.threads.values().cloned();
+        let threads: Vec<Thread> = threads
+            .filter_map(|thread| serde_json::from_value(thread).ok())
+            .collect();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_millis() as i64;
+        let who = seat.who(&accounts);
+        let turns = seat.turns(&accounts, &threads, now);
+        ensure!(
+            !turns.is_empty(),
+            "No account in use has {who}. The person can change {stage} of {} in the settings of Battlecruiser, under Skills",
+            lineup.name
+        );
+        let mut turns = turns.into_iter().filter(|a| !except.contains(&a.id.0));
+        let next = turns
+            .next()
+            .with_context(|| format!("No other account has {who}"))?;
+        if let Some(until) = next.limited_until.filter(|until| *until > now) {
+            bail!(
+                "Every account for {who} is at its limit. The first one is free again in {} minutes",
+                (until - now) / 60_000 + 1
+            );
+        }
+        Ok(Some((next.id, seat.clone())))
     }
 
     fn used(&self) -> impl Iterator<Item = &Value> {
@@ -367,6 +461,9 @@ impl Daemon {
             "title": thread["title"],
             "agent": account.map(|a| &a["agent"]),
             "account": account.map(|a| &a["name"]),
+            "account_id": thread["config"]["account"],
+            "model": thread["config"]["model"],
+            "effort": thread["config"]["effort"],
             "state": thread["state"],
         })
     }
@@ -435,6 +532,7 @@ mod tests {
         let expected = Options {
             model: Some("m".into()),
             effort: None,
+            except: vec![],
             wait: true,
             words: &args[3..],
         };

@@ -59,6 +59,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("db/links_triage.sql"),
     include_str!("db/snoozed.sql"),
     include_str!("db/teleport.sql"),
+    include_str!("db/skills.sql"),
 ];
 pub const VERSION: usize = MIGRATIONS.len();
 
@@ -266,6 +267,25 @@ pub fn agent_hint(db: &Connection) -> Result<AgentHint> {
     db.query_row("SELECT agent_hint FROM setup", [], |row| read(row, 0))
 }
 
+/// One for each that this build knows.
+pub fn skills(db: &Connection) -> Result<Vec<SkillSetup>> {
+    let kept: Vec<serde_json::Value> =
+        db.query_row("SELECT skills FROM setup", [], |row| read(row, 0))?;
+    // A newer build can know more skills and still have the same tables.
+    let mut kept: Vec<SkillSetup> = kept
+        .into_iter()
+        .filter_map(|setup| serde_json::from_value(setup).ok())
+        .filter(|setup: &SkillSetup| setup.check().is_ok())
+        .collect();
+    let all = Skill::ALL.into_iter();
+    Ok(all
+        .map(|skill| match kept.iter().position(|s| s.skill == skill) {
+            Some(at) => kept.swap_remove(at),
+            None => skill.usual(),
+        })
+        .collect())
+}
+
 pub fn dictation(db: &Connection) -> Result<Dictation> {
     db.query_row("SELECT scribe, command FROM setup", [], |row| {
         // A newer build can know more programs and still have the same tables.
@@ -423,10 +443,11 @@ fn row(r: &Row<'_>) -> Result<Thread> {
                 text,
             }),
         opened_by: r.get::<_, Option<i64>>(18)?.map(ThreadId),
+        approach: approach(r, 21)?,
     })
 }
 
-const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd,closed,ultracode,suggestion_turn,suggestion_text,elsewhere,mode,opened_by,snoozed,teleport FROM threads";
+const ROWS: &str = "SELECT id,project,title,account,model,effort,outcome_state,since,returned,unseen,worktree,cwd,closed,ultracode,suggestion_turn,suggestion_text,elsewhere,mode,opened_by,snoozed,teleport,approach FROM threads";
 
 pub fn threads(db: &Connection) -> Result<Vec<Thread>> {
     let mut rows: Vec<Thread> = db
@@ -527,10 +548,28 @@ pub fn touched(db: &Connection, id: ThreadId, name: &str) -> Result<[Vec<String>
     Ok(all)
 }
 
+/// Nothing stands for the usual one, as in every thread from before there were others.
+pub fn kept_approach(approach: &Approach) -> Result<Option<String>> {
+    (!approach.is_alone()).then(|| json(approach)).transpose()
+}
+
+fn approach(r: &Row<'_>, i: usize) -> Result<Approach> {
+    // A newer build can know more skills.
+    let kept: Option<String> = r.get(i)?;
+    Ok(kept
+        .and_then(|kept| serde_json::from_str(&kept).ok())
+        .unwrap_or_default())
+}
+
+pub fn approach_of(db: &Connection, id: ThreadId) -> Result<Approach> {
+    db.prepare_cached("SELECT approach FROM threads WHERE id=?")?
+        .query_row([id.0], |r| approach(r, 0))
+}
+
 pub fn save_thread(db: &Connection, t: &Thread, rest: State) -> Result<()> {
     db.prepare_cached(
         "UPDATE threads SET title=?,account=?,model=?,effort=?,ultracode=?,mode=?,
-         outcome_state=?,since=?,returned=?,unseen=?,closed=?,snoozed=?,suggestion_turn=?,suggestion_text=? WHERE id=?",
+         outcome_state=?,since=?,returned=?,unseen=?,closed=?,snoozed=?,suggestion_turn=?,suggestion_text=?,approach=? WHERE id=?",
     )?
     .execute(params![
         t.title,
@@ -547,6 +586,7 @@ pub fn save_thread(db: &Connection, t: &Thread, rest: State) -> Result<()> {
         t.snoozed,
         t.suggestion.as_ref().map(|s| s.turn.0),
         t.suggestion.as_ref().map(|s| &s.text),
+        kept_approach(&t.approach)?,
         t.id.0
     ])?;
     Ok(())

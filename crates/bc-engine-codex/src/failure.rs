@@ -1,6 +1,6 @@
 use crate::{nonempty, string};
 use bc_engine::{Event, rows::line};
-use bc_proto::Failure;
+use bc_proto::{Failure, Quota, Used};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -15,14 +15,28 @@ pub(crate) struct Limits {
 }
 
 impl Limits {
-    pub fn update(&mut self, report: &Value) {
+    /// Gives what it says of the limit that all models share.
+    pub fn update(&mut self, report: &Value) -> Option<Quota> {
         self.last = string(report, "limitId").into();
         let known = self.all.entry(self.last.clone()).or_default();
+        let mut quota = Quota::default();
         for (window, name) in known.iter_mut().zip(["primary", "secondary"]) {
-            if report[name].is_object() {
-                window.clone_from(&report[name]);
+            let said = &report[name];
+            if said.is_object() {
+                window.clone_from(said);
+                let renews = said["resetsAt"].as_i64().and_then(|s| s.checked_mul(1000));
+                let used = said["usedPercent"].as_f64().map(|p| Used::new(p, renews));
+                // A plan can have only the longer one, and then that is the first.
+                let lasts = said["windowDurationMins"].as_u64().unwrap_or_default();
+                let of = match lasts > 24 * 60 {
+                    true => &mut quota.long,
+                    false => &mut quota.short,
+                };
+                *of = used.or(*of);
             }
         }
+        let shared = matches!(&*self.last, "" | "codex");
+        (shared && quota != Quota::default()).then_some(quota)
     }
 
     /// Of several windows of a limit that are used up, the one that lasts longest.

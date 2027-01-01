@@ -174,6 +174,7 @@ fn turning_the_terminal_off_ends_the_program_and_keeps_the_screen() {
         was: Prompt::default(),
         prompt: "m1".into(),
         worktree: false,
+        approach: None,
     }) else {
         panic!()
     };

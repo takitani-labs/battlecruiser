@@ -162,6 +162,7 @@ fn setup(cx: &mut TestAppContext, t: proto::Transcript) -> (Fixture, &mut Visual
         highlights_more: 0,
         suggestion: None,
         opened_by: None,
+        approach: Default::default(),
     };
     let mut sent = None;
     let store = cx.new(|cx| {

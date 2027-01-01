@@ -150,6 +150,9 @@ pub enum Call {
         prompt: Prompt,
         /// In a new git worktree. Without one there is no thread, and the draft stays.
         worktree: bool,
+        /// Without it, as `SkillSetup::always` says.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        approach: Option<Approach>,
     },
     /// Desktop only. Like Start, but the first message goes to a new interactive CLI.
     StartInteractive {
@@ -159,6 +162,8 @@ pub enum Call {
         was: Prompt,
         prompt: Prompt,
         worktree: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        approach: Option<Approach>,
     },
     /// `Thread`: the agent of `by` opens one beside its own, in the same folder and worktree. `Denied` while
     /// `Feature::Agents` is off and for a thread that was opened like this itself. The mode is that of `by`, or the
@@ -208,6 +213,11 @@ pub enum Call {
     /// `Done`. The next message runs with it. A change ends the process and what it left running. `Busy` while a turn
     /// runs.
     Configure { thread: ThreadId, config: Config },
+    /// `Done`. From the next message on. Nothing that runs ends. Not for a phone.
+    SetApproach {
+        thread: ThreadId,
+        approach: Approach,
+    },
     /// `Done`
     Rename { thread: ThreadId, title: String },
     /// `Done`: it is out of the list, and nothing of it is lost. Its agent and its shell end. If one of them works, that
@@ -382,6 +392,8 @@ pub enum Call {
     AgentHint,
     /// `AgentHint`: save the hint for new sessions. Not for a phone.
     SetAgentHint(AgentHint),
+    /// `Done`. It holds from the next message on. Not for a phone.
+    SetSkill(SkillSetup),
 
     /// `Translated`: translates a prompt into the configured target language. Not for a phone.
     Translate { text: String },
@@ -607,6 +619,9 @@ pub struct Shell {
     pub search: Option<bool>,
     /// Whether a new thread starts in a worktree when its project has no choice of its own. It does until somebody says no.
     pub in_worktrees: bool,
+    /// One for each of `Skill::ALL`. Empty for a phone.
+    #[serde(default)]
+    pub skills: Vec<SkillSetup>,
     pub accounts: Vec<Account>,
     pub projects: Vec<Project>,
     pub threads: Vec<Thread>,

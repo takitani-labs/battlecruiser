@@ -384,6 +384,7 @@ impl Window {
                 was: Prompt::default(),
                 prompt: "m1".into(),
                 worktree: false,
+                approach: None,
             }),
             Reply::Thread(T)
         );

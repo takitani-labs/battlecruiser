@@ -116,6 +116,12 @@ pub(super) struct Follow {
     first: Option<Prompt>,
     #[serde(default)]
     attached: Option<Attached>,
+    /// Messages that say more to the agent than the person wrote, oldest first.
+    #[serde(default)]
+    told: Vec<Attached>,
+    /// It was told how to reach the daemon.
+    #[serde(default)]
+    opens: bool,
     #[serde(skip)]
     behind: bool,
 }
@@ -233,13 +239,24 @@ impl Follow {
         }
     }
 
+    /// What to type, and whether the agent records it. It does not record its own commands.
     fn submit(
         &mut self,
-        prompt: Prompt,
+        written: Prompt,
         mode: TermMode,
         terminals: &Terminals,
         id: ThreadId,
-    ) -> Result<Vec<u8>, CallError> {
+    ) -> Result<(Vec<u8>, bool), CallError> {
+        let told = (self.opens)
+            .then(|| crate::skills::told_in(&terminals.home, id, &written.text))
+            .flatten();
+        let prompt = match &told {
+            Some(text) => Prompt {
+                text: text.clone(),
+                pictures: written.pictures.clone(),
+            },
+            None => written.clone(),
+        };
         if self.prompt().is_some() {
             return Err(busy("Answer the agent's request before sending a message."));
         }
@@ -268,21 +285,22 @@ impl Follow {
                 "Open Terminal to check the prompt. The agent has not enabled multiline paste.",
             ));
         }
+        let recorded = !text.starts_with('/');
         let hint = if !self.checks_hint_sent
             && self.keys.submitted == 0
             && mode.contains(TermMode::BRACKETED_PASTE)
             && text.len() + bc_proto::machines::CHECK_HINT.len() + 16 < MAX_UNREAD
         {
-            terminals
-                .screens
-                .parent()
-                .and_then(|home| crate::agent::check_hint(home, id, text))
+            crate::agent::check_hint(&terminals.home, id, text)
         } else {
             None
         };
         let mut bytes = if prompt.pictures.is_empty() && hint.is_none() {
             if self.keys.submitted == 0 {
                 self.attached = None;
+            }
+            if told.is_some() {
+                self.told.push(Attached::words(&prompt.text, written));
             }
             let paste = KeyInput::Paste(prompt.text);
             self.keys.typed(&paste);
@@ -298,7 +316,7 @@ impl Follow {
             if bytes.len() > MAX_UNREAD {
                 return Err(busy("The message and picture paths must fit in 1 MB."));
             }
-            self.attached = Some(sent);
+            self.attached = Some(sent.of(written));
             self.checks_hint_sent |= hint.is_some();
             self.keys.draft = true;
             self.keys.command = false;
@@ -311,7 +329,7 @@ impl Follow {
             mods: Default::default(),
         });
         bytes.push(b'\r');
-        Ok(bytes)
+        Ok((bytes, recorded))
     }
 
     // A detached terminal can move on to yet another running session.
@@ -370,6 +388,7 @@ impl Follow {
                 let mut suggest = false;
                 for event in &mut batch {
                     Attached::restore(&mut self.attached, event);
+                    Attached::restore_words(&mut self.told, event);
                     self.keys.recorded(event);
                     if let Event::TurnEnded(outcome) = event {
                         suggest = std::mem::take(&mut self.hybrid_prompt)
@@ -564,11 +583,24 @@ pub fn run(
                     }
                     let fresh = start.resume.is_none();
                     let first = start.first.take();
+                    let opens = start.opens;
                     let (mut launch, journal) =
                         Journal::start(*start, terminals).map_err(problem)?;
                     launch
                         .env
                         .push((bc_proto::home::THREAD_VAR.into(), id.0.to_string().into()));
+                    if opens {
+                        launch.env.extend([
+                            (
+                                bc_proto::home::HOME_VAR.into(),
+                                terminals.home.clone().into(),
+                            ),
+                            (
+                                bc_proto::home::DAEMON_VAR.into(),
+                                terminals.exe.clone().into(),
+                            ),
+                        ]);
+                    }
                     let shell = Shell::start(
                         &launch.env,
                         cwd,
@@ -590,6 +622,8 @@ pub fn run(
                         checks_hint_sent: false,
                         first,
                         attached: None,
+                        told: vec![],
+                        opens,
                         behind: false,
                     };
                     Ok((
@@ -831,7 +865,7 @@ impl Session {
                         agent.submit(prompt, self.emulator.mode(), terminals, id)
                     };
                     match result {
-                        Ok(bytes) => {
+                        Ok((bytes, _)) => {
                             if agent.starting_antigravity() {
                                 confirm_by = Some(now + FIRST_TIMEOUT);
                             }
@@ -1113,10 +1147,10 @@ impl Session {
                     )));
                 }
                 match agent.submit(prompt.clone(), self.emulator.mode(), terminals, id) {
-                    Ok(bytes) => {
+                    Ok((bytes, recorded)) => {
                         self.used = true;
                         self.input.extend(bytes);
-                        if !prompt.text.starts_with('/') {
+                        if recorded {
                             let news = News::Submitted(client, prompt);
                             let event = Input::Interactive(id, agent.instance, news);
                             let _ = terminals.hub.send(event.into()).await;

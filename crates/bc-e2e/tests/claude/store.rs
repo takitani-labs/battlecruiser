@@ -55,6 +55,7 @@ fn compare(
             threads,
             interrupted: s.interrupted().map(|t| t.id).collect(),
             links_inbox: s.links_inbox(),
+            skills: s.skills().to_vec(),
         }
     });
     assert_eq!(snapshot, fresh);
@@ -127,6 +128,7 @@ fn real_store_matches_fresh_snapshots_across_pages_and_a_reconnect(cx: &mut Test
         was: Prompt::default(),
         prompt: "Ask me".into(),
         worktree: false,
+        approach: None,
     }) else {
         panic!()
     };

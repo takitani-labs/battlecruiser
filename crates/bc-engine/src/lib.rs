@@ -22,7 +22,7 @@ pub use system::sign_in;
 
 use bc_proto::{
     Answer, Ask, Content, Failure, Format, Look, Millis, Mode, ModeChoice, Model, Original,
-    Outcome, RequestId, SlashCommand, Sort, Status,
+    Outcome, Quota, RequestId, SlashCommand, Sort, Status,
 };
 use rows::Paths;
 use serde::{Deserialize, Serialize};
@@ -381,6 +381,8 @@ pub enum Event {
     /// The agent's own id for the conversation, for `Spec::resume`. It can change at any turn.
     Session(String),
     Mode(Mode),
+    /// A window that it leaves out is as it was.
+    Quota(Quota),
 
     TurnStarted {
         by_agent: bool,

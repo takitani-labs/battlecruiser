@@ -36,6 +36,7 @@ pub(super) fn thread(i: i64) -> Thread {
         highlights_more: 0,
         suggestion: None,
         opened_by: None,
+        approach: Default::default(),
     }
 }
 
@@ -75,9 +76,11 @@ pub(super) fn snapshot(n: i64) -> Snapshot {
             defaults: Defaults::default(),
             limited_until: None,
             mode: None,
+            quota: None,
         }],
         interrupted: Default::default(),
         links_inbox: 0,
+        skills: vec![],
     }
 }
 

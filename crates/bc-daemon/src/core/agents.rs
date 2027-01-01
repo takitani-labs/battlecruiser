@@ -52,6 +52,7 @@ impl Core {
                 was: Prompt::default(),
                 prompt,
                 interactive: false,
+                approach: Some(Approach::Alone),
             }),
             (worktree.as_ref(), Some(by)),
         )?;

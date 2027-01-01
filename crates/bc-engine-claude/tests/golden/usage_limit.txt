@@ -7,6 +7,7 @@ Session("32a4a733-b048-42cd-a367-6e2615c38c05")
 Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Text("fine")
 #1 Done Text("fine")
+Quota(Quota { short: Some(Used { percent: 20, renews: Some(1798087480000) }), long: Some(Used { percent: 40, renews: Some(1798173880000) }) })
 TurnEnded(Completed)
 > {"type":"user","uuid":"6334d751-8196-43f2-bce4-baf038ea9e2a","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"two"}]}}
 TurnStarted { by_agent: false }
@@ -14,10 +15,12 @@ Read(6334d751-8196-43f2-bce4-baf038ea9e2a)
 #2 Running Text("nearly ")
 +2 "out"
 #2 Done Text("nearly out")
+Quota(Quota { short: Some(Used { percent: 95, renews: Some(1798087480000) }), long: Some(Used { percent: 40, renews: Some(1798173880000) }) })
 TurnEnded(Completed)
 > {"type":"user","uuid":"2cdf2d78-70fb-4582-baa2-b4793f18759c","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"three"}]}}
 TurnStarted { by_agent: false }
 Read(2cdf2d78-70fb-4582-baa2-b4793f18759c)
+Quota(Quota { short: Some(Used { percent: 100, renews: Some(1798087480000) }), long: Some(Used { percent: 40, renews: Some(1798173880000) }) })
 TurnEnded(Failed(Limit { name: "5-hour limit", until: Some(1798087480000) }))
 > {"type":"user","uuid":"09216273-b05e-456f-9c32-2f5cc6ec80ed","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"four"}]}}
 TurnStarted { by_agent: false }

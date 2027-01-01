@@ -235,6 +235,7 @@ pub fn accounts() -> Value {
         defaults: Defaults::default(),
         limited_until: None,
         mode: None,
+        quota: None,
     };
     let all: [&[(&str, &str)]; 5] = [
         &[],

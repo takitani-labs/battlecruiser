@@ -17,6 +17,7 @@ fn start_with(n: u128, text: &str) -> Call {
         was: Prompt::default(),
         prompt: text.into(),
         worktree: false,
+        approach: None,
     }
 }
 

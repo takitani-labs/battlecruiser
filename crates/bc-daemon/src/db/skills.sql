@@ -1,0 +1,2 @@
+ALTER TABLE setup ADD COLUMN skills TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE threads ADD COLUMN approach TEXT;

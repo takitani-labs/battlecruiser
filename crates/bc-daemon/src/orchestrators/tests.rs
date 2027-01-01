@@ -62,6 +62,7 @@ fn account(id: i64, engine: &str, used: bool) -> Account {
         limited_until: None,
         mode: None,
         modes: vec![],
+        quota: None,
     }
 }
 

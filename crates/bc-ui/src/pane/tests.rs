@@ -27,6 +27,7 @@ mod pictures;
 mod replies;
 mod sending;
 mod settings;
+mod skill;
 mod slash;
 mod stopping;
 mod terminal;
@@ -70,6 +71,7 @@ fn thread(id: ThreadId) -> Thread {
         highlights_more: 0,
         suggestion: None,
         opened_by: None,
+        approach: Default::default(),
     }
 }
 
@@ -108,6 +110,7 @@ pub(super) fn shell() -> Shell {
         defaults: Defaults::default(),
         limited_until: None,
         mode: None,
+        quota: None,
     };
     Shell {
         search: Some(true),
@@ -130,6 +133,7 @@ pub(super) fn shell() -> Shell {
         threads: vec![thread(ONE), thread(TWO)],
         interrupted: Default::default(),
         links_inbox: 0,
+        skills: vec![],
     }
 }
 

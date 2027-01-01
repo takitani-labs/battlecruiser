@@ -58,7 +58,7 @@ impl Run {
                 Control::Message {
                     request,
                     history: self.history.clone(),
-                    prompt,
+                    prompt: self.for_agent(c, prompt)?,
                 },
             ),
             Process::None => self.start(c)?,
@@ -105,11 +105,10 @@ impl Run {
         if self.live.interactive.is_none() && self.last.is_some() {
             self.history = db::history(&c.db, self.row.id, &account.engine, resume.is_some())?;
         }
-        let opens = config.teleport.is_none()
-            && self.live.interactive.is_none()
-            && db::opens(&c.db, self.row.id)?;
+        let opens = config.teleport.is_none() && db::opens(&c.db, self.row.id)?;
         let mut hint = None;
         if opens
+            && self.live.interactive.is_none()
             && resume.is_none()
             && let AgentHint {
                 enabled: true,
@@ -168,7 +167,7 @@ impl Run {
         }
         self.process = Process::Up;
         c.out.push(Out::Start(self.row.id, start));
-        self.send_waiting(c, hint);
+        self.send_waiting(c, hint)?;
         if c.next_program.is_some() {
             self.tell(c, Control::Leave);
         }
@@ -179,20 +178,32 @@ impl Run {
         self.history.is_none() || self.waiting().next().is_some_and(|p| p.request == request)
     }
 
-    pub(super) fn send_waiting(&self, c: &mut Core, mut hint: Option<String>) {
+    /// The prompt for the agent. The conversation keeps the words of the person.
+    fn for_agent(&self, c: &Core, mut prompt: Prompt) -> Sql<Prompt> {
+        if self.row.config.teleport.is_none()
+            && let Some(text) = crate::skills::told(&c.db, self.row.id, &prompt.text)?
+        {
+            prompt.text = text;
+        }
+        Ok(prompt)
+    }
+
+    pub(super) fn send_waiting(&self, c: &mut Core, mut hint: Option<String>) -> Sql<()> {
         for p in self.waiting() {
+            let prompt = self.for_agent(c, p.prompt.clone())?;
             self.tell(
                 c,
                 Control::Message {
                     request: p.request,
                     history: hint.take().or_else(|| self.history.clone()),
-                    prompt: p.prompt.clone(),
+                    prompt,
                 },
             );
             if self.history.is_some() {
                 break;
             }
         }
+        Ok(())
     }
 
     pub(super) fn delivered(&mut self, c: &mut Core, request: RequestId, read: bool) -> Sql<()> {
@@ -206,7 +217,7 @@ impl Run {
                 // Leave already went down the pipe. Only the new daemon can send the rest.
                 self.send_after_reload = true;
             } else {
-                self.send_waiting(c, None);
+                self.send_waiting(c, None)?;
             }
         }
         Ok(())

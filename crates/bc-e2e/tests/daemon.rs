@@ -541,6 +541,7 @@ fn folder_session_and_spawn_failures() {
             was: Prompt::default(),
             prompt: "test".into(),
             worktree: false,
+            approach: None,
         });
         let t = w.ended();
         assert_eq!(t.live.pending[0].state, PendingState::NotSent);
@@ -763,6 +764,7 @@ fn auto_naming_and_highlights_update_and_survive_restart() {
         was: Prompt::default(),
         prompt: "Add auto naming and highlights settings".into(),
         worktree: false,
+        approach: None,
     });
     assert_eq!(reply, Reply::Thread(T));
 

@@ -339,7 +339,8 @@ fn teleport_belongs_only_to_one_native_codex_thread() {
             project: P,
             worktree: false,
             was: Prompt::default(),
-            prompt: "interactive".into()
+            prompt: "interactive".into(),
+            approach: None,
         }),
         ErrorCode::Denied
     );

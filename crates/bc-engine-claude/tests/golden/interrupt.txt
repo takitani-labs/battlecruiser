@@ -7,6 +7,7 @@ Session("ef604ccc-08b1-468a-af8b-3f3816e72cc8")
 Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Bash Command "Run" "" ""
 #1 Running Bash Command "Sleep 45 seconds then echo done" "sleep 45; echo done" "" | Command "sleep 45; echo done"
+Quota(Quota { short: Some(Used { percent: 61, renews: Some(1798084200000) }), long: Some(Used { percent: 52, renews: Some(1798318800000) }) })
 > {"type":"control_request","request_id":"2","request":{"subtype":"interrupt","cancel_queued":true}}
 #1 Stopped Bash Command "Sleep 45 seconds then echo done" "sleep 45; echo done" "" | Command "sleep 45; echo done"
 TurnEnded(Stopped)

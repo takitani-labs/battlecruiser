@@ -7,6 +7,7 @@ Session("3653fd17-14df-41b8-bed6-3f29e7686f91")
 Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Text("ok")
 #1 Done Text("ok")
+Quota(Quota { short: Some(Used { percent: 64, renews: Some(1798084200000) }), long: Some(Used { percent: 53, renews: Some(1798318800000) }) })
 TurnEnded(Completed)
 > {"type":"user","uuid":"f8c29e39-62b8-4be0-bbe4-7b33b2dab183","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"/compact"}]}}
 TurnStarted { by_agent: false }

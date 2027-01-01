@@ -390,6 +390,7 @@ fn calls() -> Vec<(Call, bool)> {
                 was: was.clone(),
                 prompt: prompt.clone(),
                 worktree: false,
+                approach: None,
             },
             false,
         ),
@@ -401,6 +402,7 @@ fn calls() -> Vec<(Call, bool)> {
                 was,
                 prompt,
                 worktree: false,
+                approach: None,
             },
             false,
         ),
@@ -589,6 +591,14 @@ fn calls() -> Vec<(Call, bool)> {
         (Call::DictateWith(Dictation::default()), false),
         (Call::AgentHint, false),
         (Call::SetAgentHint(Default::default()), false),
+        (Call::SetSkill(Skill::Yamato.usual()), false),
+        (
+            Call::SetApproach {
+                thread: ThreadId(1),
+                approach: Approach::Alone,
+            },
+            false,
+        ),
         (
             Call::Translate {
                 text: String::new(),
@@ -734,6 +744,7 @@ fn a_phone_reads_the_pictures_that_people_sent_and_no_other() {
             pictures: vec![sent],
         },
         worktree: false,
+        approach: None,
     });
     let t = window.listed(2);
     let site = Site::open(&mut window);

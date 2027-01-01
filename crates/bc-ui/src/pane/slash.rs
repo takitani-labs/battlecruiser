@@ -92,6 +92,11 @@ impl Slash {
         self.close();
     }
 
+    /// The lists also have our skills, and the person changed them.
+    pub(super) fn forget(&mut self) {
+        self.lists.clear();
+    }
+
     fn close(&mut self) {
         self.query = None;
     }
@@ -106,9 +111,13 @@ impl Slash {
         self.scroll.scroll_to_item(cursor, ScrollStrategy::Nearest);
     }
 
-    fn answered(&mut self, of: Of, answer: Answered) {
+    /// Ours stand first, in place of what the agent has under the same name.
+    fn answered(&mut self, of: Of, answer: Answered, own: Vec<SlashCommand>) {
         let commands = match answer {
-            Ok(Reply::Commands(commands)) => commands,
+            Ok(Reply::Commands(mut commands)) => {
+                commands.retain(|c| !own.iter().any(|own| own.name == c.name));
+                own.into_iter().chain(commands).collect()
+            }
             Err(why) if self.known.is_none() && self.of == Some(of) => {
                 self.fault = Some(why.to_string().into());
                 return;
@@ -261,7 +270,8 @@ impl Pane {
             let answer = answer.await;
             let _ = this.update(cx, |this, cx| {
                 this.slash.asking = None;
-                this.slash.answered(of, answer);
+                let own = this.own_commands(cx);
+                this.slash.answered(of, answer, own);
                 if this.slash.query.is_some() {
                     cx.notify();
                 }

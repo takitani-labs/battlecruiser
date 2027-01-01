@@ -100,6 +100,7 @@ fn threads_from_before_are_as_they_were() {
         highlights_more: 0,
         suggestion: None,
         opened_by: None,
+        approach: Default::default(),
     };
     let limited = State::Limited { until: Some(5) };
     let expected = [

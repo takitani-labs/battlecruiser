@@ -163,6 +163,7 @@ fn ultracode_and_the_mode_stay_with_the_thread_and_its_project() {
         was: Prompt::default(),
         prompt: "second".into(),
         worktree: false,
+        approach: None,
     });
     let threads = db::threads(&c.db).unwrap();
     assert_eq!(threads.len(), 2);
@@ -234,6 +235,7 @@ fn newest_thread_sets_project_config_and_models_survive_scan() {
         was: Prompt::default(),
         prompt: "second".into(),
         worktree: false,
+        approach: None,
     });
     let mut new = config(A);
     new.model = Some("m".into());
@@ -613,6 +615,7 @@ fn a_constraint_only_reverts_its_own_step() {
         was: Prompt::default(),
         prompt: "second".into(),
         worktree: false,
+        approach: None,
     }) else {
         panic!()
     };
@@ -651,6 +654,7 @@ fn a_thread_does_not_go_on_in_the_conversation_of_another_one() {
         was: Prompt::default(),
         prompt: "second".into(),
         worktree: false,
+        approach: None,
     };
     let Reply::Thread(other) = c.ok(start) else {
         panic!()
@@ -853,6 +857,7 @@ fn the_place_of_a_new_thread_stays_with_its_draft() {
         was: "a".into(),
         prompt: "a".into(),
         worktree: false,
+        approach: None,
     });
     assert_eq!(c.ok(Call::Draft { place }), Reply::Draft(Draft::default()));
 }

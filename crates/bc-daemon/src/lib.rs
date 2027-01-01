@@ -32,6 +32,7 @@ pub mod releases;
 mod relocate;
 mod sessions;
 mod sign_in;
+mod skills;
 mod socket;
 mod system;
 mod terminal;

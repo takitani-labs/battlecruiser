@@ -171,6 +171,7 @@ fn moves(accounts: &[i64], worktree: bool) -> Home {
                 was: Prompt::default(),
                 prompt: "m1".into(),
                 worktree,
+                approach: None,
             };
             assert_eq!(w.call(begin), Reply::Thread(T));
         } else {
@@ -242,6 +243,7 @@ fn codex_gets_the_conversation_but_no_tool_output_or_old_attachments() {
         was: Prompt::default(),
         prompt: "Check [Tab #27 Old tab] first.".into(),
         worktree: false,
+        approach: None,
     };
     assert_eq!(w.call(begin), Reply::Thread(T));
     w.ended();

@@ -306,6 +306,15 @@ impl Run {
             account.limited_until = until;
             c.update(account)?;
         }
+        // Only a native agent passes on what its vendor says.
+        if let Some(id) = turn.account
+            && self.live.interactive.is_none()
+            && let Some(mut account) = db::account(&c.db, id)?
+            && account.quota.is_none()
+        {
+            account.quota = Some(Quota::default());
+            c.update(account)?;
+        }
         c.db.prepare_cached("UPDATE turns SET ended=?,outcome=? WHERE id=?")?
             .execute(params![c.now, db::json(&outcome)?, turn.id.0])?;
         self.rest = match outcome {
@@ -522,6 +531,19 @@ impl Run {
                     model.effort = model.effort.or(known.effort.clone());
                     if *known != model {
                         *known = model;
+                        c.update(account)?;
+                    }
+                }
+            }
+            Event::Quota(said) => {
+                if let Some(mut account) = db::account(&c.db, self.row.config.account)? {
+                    let known = account.quota.unwrap_or_default();
+                    let quota = Some(Quota {
+                        short: said.short.or(known.short),
+                        long: said.long.or(known.long),
+                    });
+                    if account.quota != quota {
+                        account.quota = quota;
                         c.update(account)?;
                     }
                 }

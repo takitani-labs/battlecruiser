@@ -5,6 +5,7 @@ TurnStarted { by_agent: false }
 Read(138afbac-b73b-49b0-840e-fd1513a57068)
 Session("25de5505-109d-4ddf-be36-e7a8e4f88e96")
 Mode(Mode { name: "bypass permissions", full: true })
+Quota(Quota { short: None, long: Some(Used { percent: 50, renews: Some(1798524000000) }) })
 #1 Running Read Read "Read" "" ""
 #1 Running Read Read "Read m1.png" "" "" |
 #2 Running Read Read "Read" "" ""

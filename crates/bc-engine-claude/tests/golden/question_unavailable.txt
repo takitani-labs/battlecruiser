@@ -8,6 +8,7 @@ Mode(Mode { name: "bypass permissions", full: true })
 #1 Running ToolSearch Other "Load tools" "" ""
 #1 Running ToolSearch Other "Load tools" "select:AskUserQuestion" "" | Plain "{\n  \"query\": \"select:AskUserQuestion\"\n}"
 #1 Done ToolSearch Other "Load tools" "select:AskUserQuestion" "" | Plain "{\n  \"query\": \"select:AskUserQuestion\"\n}"
+Quota(Quota { short: Some(Used { percent: 63, renews: Some(1798084200000) }), long: Some(Used { percent: 53, renews: Some(1798318800000) }) })
 #2 Running Text("TOOL MIS")
 +2 "SING"
 #2 Done Text("TOOL MISSING")

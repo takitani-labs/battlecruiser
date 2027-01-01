@@ -115,6 +115,7 @@ eof",
             was: Prompt::default(),
             prompt: prompt.clone(),
             worktree: false,
+            approach: None,
         }),
         Reply::Thread(T)
     );
@@ -174,6 +175,7 @@ fn unknown_marks_are_ordinary_words() {
         was: Prompt::default(),
         prompt: "[Tab #5 unknown] [Tab #1]".into(),
         worktree: false,
+        approach: None,
     });
     assert_eq!(
         window.ended().page.turns[0].end.as_ref().unwrap().outcome,

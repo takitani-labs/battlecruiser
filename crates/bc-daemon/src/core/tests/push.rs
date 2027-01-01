@@ -154,6 +154,7 @@ fn start_thread(c: &mut Core, n: u128, prompt: &str) -> ThreadId {
         was: Prompt::default(),
         prompt: prompt.into(),
         worktree: false,
+        approach: None,
     };
     let Ok(Reply::Thread(id)) = reply(c.call_as(1, call), 1) else {
         panic!()

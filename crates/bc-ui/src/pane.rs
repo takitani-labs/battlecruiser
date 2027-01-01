@@ -9,6 +9,7 @@ mod knows;
 mod message;
 mod replies;
 mod settings;
+mod skill;
 mod slash;
 mod status;
 mod tiles;
@@ -29,7 +30,9 @@ use crate::previews::{FEW, Previews};
 use crate::shots::{Shot, loose};
 use crate::store::{Conversation, ConversationEvent, Link, Store, StoreEvent};
 use crate::transcript::{Finding, Named, Transcript, TranscriptEvent};
-use bc_proto::{AccountId, Call, Config, ItemId, Place, ProjectId, RequestId, ThreadId, TurnId};
+use bc_proto::{
+    AccountId, Approach, Call, Config, ItemId, Place, ProjectId, RequestId, ThreadId, TurnId,
+};
 use card::Card;
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _, ScrollHandle,
@@ -102,6 +105,8 @@ struct Local {
     answering: Vec<bc_proto::AskId>,
     stopping: Option<Stopping>,
     chosen: Option<Config>,
+    /// Of a new thread. Without it, as the settings say.
+    approach: Option<Approach>,
     #[cfg(unix)]
     placement: Option<bc_proto::machines::Agent>,
     #[cfg(unix)]
@@ -722,6 +727,7 @@ impl Pane {
             self.keep_tiles(window, cx);
         }
         if *event == StoreEvent::Features {
+            self.slash.forget();
             if !self.store.read(cx).has(bc_proto::Feature::Dictation) {
                 // A completed Hear in this batch still belongs in the draft.
                 self.rest_recording(cx);

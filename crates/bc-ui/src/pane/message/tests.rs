@@ -22,7 +22,7 @@ fn draft_and_delivery_transitions() {
             d.edit(Rope::from(text));
             assert!(d.can_save());
             assert!(
-                d.begin(place, config.clone(), false, AgentView::Native)
+                d.begin(place, config.clone(), false, None, AgentView::Native)
                     .is_none()
             );
         }
@@ -31,7 +31,7 @@ fn draft_and_delivery_transitions() {
             d.edit(Rope::from(text));
             assert!(d.can_save());
             let call = d
-                .begin(place, config.clone(), false, AgentView::Native)
+                .begin(place, config.clone(), false, None, AgentView::Native)
                 .unwrap();
             let request = d.sending().unwrap();
             assert_ne!(previous, Some(request));
@@ -54,11 +54,12 @@ fn draft_and_delivery_transitions() {
                         was: Prompt::default(),
                         prompt: text.into(),
                         worktree: false,
+                        approach: None,
                     },
                 }
             );
             assert!(
-                d.begin(place, config.clone(), false, AgentView::Native)
+                d.begin(place, config.clone(), false, None, AgentView::Native)
                     .is_none()
             );
             d.delivery = Delivery::Refused(request);
@@ -67,7 +68,7 @@ fn draft_and_delivery_transitions() {
             d.edit(Rope::from(text));
             assert!(!d.can_save());
             assert_eq!(
-                d.begin(place, config.clone(), false, AgentView::Native)
+                d.begin(place, config.clone(), false, None, AgentView::Native)
                     .unwrap(),
                 call
             );
@@ -90,8 +91,14 @@ fn text_bound_is_in_bytes() {
             ultracode: false,
         };
         assert_eq!(
-            d.begin(Place::Thread(ThreadId(1)), config, false, AgentView::Native)
-                .is_some(),
+            d.begin(
+                Place::Thread(ThreadId(1)),
+                config,
+                false,
+                None,
+                AgentView::Native
+            )
+            .is_some(),
             allowed
         );
     }

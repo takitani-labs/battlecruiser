@@ -2,7 +2,7 @@
 
 use crate::panel::{TABS, Tab};
 use crate::transcript::{Named, Wish};
-use bc_proto::{Feature, ItemId, ProjectId, ThreadId};
+use bc_proto::{Approach, Feature, ItemId, ProjectId, ThreadId};
 use gpui::{
     Action, App, Global, KeyBinding, KeyDownEvent, KeyUpEvent, NoAction, SharedString,
     WeakFocusHandle, Window, actions,
@@ -40,6 +40,7 @@ actions!(
         ToggleAgentTerminal,
         /// The settings that say where new threads start.
         ShowStarts,
+        ShowSkills,
         /// Begins to listen, or ends it.
         Dictate,
         /// Translates the composer draft in place.
@@ -173,6 +174,11 @@ pub struct OpenThread(pub ThreadId);
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = bc, no_json)]
 pub struct StartHere(pub ProjectId, pub Option<bool>);
+
+/// How the thread that is open goes about its work, or the one that is being written.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = bc, no_json)]
+pub struct WorkWith(pub Approach);
 
 /// A picture of the thread to open large: the item that has it, and which of its pictures.
 #[derive(Clone, PartialEq, Debug, Action)]

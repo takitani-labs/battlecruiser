@@ -86,6 +86,7 @@ fn live(recording: &str) -> Seen {
                         was: Prompt::default(),
                         prompt,
                         worktree: false,
+                        approach: None,
                     },
                     Some(thread) => Call::Send {
                         request,

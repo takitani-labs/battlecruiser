@@ -10,7 +10,10 @@ Run these with "$BATTLECRUISERD" in front, which is set for you.
   agents answer THREAD ASK ANSWER    Answer what it asks: allow or deny, or one argument for each question
   agents stop THREAD                 End its turn
   agents close THREAD                Take it out of the list. Nothing is deleted
+  agents skill NAME [LINE-UP]        How to work with a skill that the person switched on, such as yamato
 
+ACCOUNT can also be a stage of a skill, such as yamato:standard:exec. Its line-up then says the model and the effort, and
+the account is the one whose quota renews first. --except ID leaves an account out.
 start also takes --model ID and --effort LEVEL. start, prompt and answer take --wait, which waits and gives the answer.
 Options come before ACCOUNT or THREAD. PROMPT can be "-": then it is read from standard input.
 

@@ -8,6 +8,7 @@ Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Text("p")
 +1 "ong"
 #1 Done Text("pong")
+Quota(Quota { short: Some(Used { percent: 61, renews: Some(1798084200000) }), long: Some(Used { percent: 52, renews: Some(1798318800000) }) })
 TurnEnded(Completed)
 > {"type":"user","uuid":"6504f0b8-65a9-4c41-86c5-72eca90dc8b5","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"Read notes.txt, then run `wc -l notes.txt` with Bash, then use Edit to change beta to BETA. Finish with one short sentence."}]}}
 TurnStarted { by_agent: false }

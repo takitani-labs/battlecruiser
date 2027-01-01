@@ -5,7 +5,8 @@ mod common;
 use bc_engine::{Command, Cx, Engine, Event, Image, Key, NewPart, Protocol};
 use bc_engine_codex::Codex;
 use bc_proto::{
-    Answer, Ask, Choice, Content, Failure, Mode, Notice, Outcome, Question, RequestId, Sort, Status,
+    Answer, Ask, Choice, Content, Failure, Mode, Notice, Outcome, Question, Quota, RequestId, Sort,
+    Status, Used,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -698,12 +699,39 @@ fn a_usage_limit_is_the_full_window_that_lasts_longest_of_the_limit_reported_las
         let mut wire = in_turn();
         let w = wire.as_mut();
         for report in reports {
-            assert_eq!(hear(w, report), []);
+            hear(w, report);
         }
         assert_eq!(
             hear(w, failed(json!("usageLimitExceeded"), "Buy more")),
             [Event::TurnEnded(Outcome::Failed(failure))]
         );
+    }
+}
+
+#[test]
+fn it_tells_how_much_is_used_up_of_the_limit_that_all_models_share() {
+    let window = |used: f64, minutes: u64| json!({"usedPercent":used,"windowDurationMins":minutes,"resetsAt":5});
+    let used = |percent| {
+        Some(Used {
+            percent,
+            renews: Some(5000),
+        })
+    };
+    let (none, odd) = (Value::Null, json!({"usedPercent":"many"}));
+    for (report, short, long) in [
+        (
+            limits("codex", window(12.4, 300), window(40., 10080)),
+            used(12),
+            used(40),
+        ),
+        // A plan without the short one, and a report without a name.
+        (limits("", window(7., 10080), none.clone()), None, used(7)),
+        (limits("other", window(90., 300), none.clone()), None, None),
+        (limits("codex", none, odd), None, None),
+    ] {
+        let quota = Quota { short, long };
+        let said = (quota != Quota::default()).then_some(Event::Quota(quota));
+        assert_eq!(hear(in_turn().as_mut(), report), Vec::from_iter(said));
     }
 }
 

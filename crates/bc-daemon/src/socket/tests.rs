@@ -9,7 +9,7 @@ async fn a_client_gets_what_the_daemon_said_before_it_ended() {
         let terminals = Terminals::new(
             vec![],
             hub.clone(),
-            folder.path().into(),
+            [folder.path().into(), "battlecruiserd".into()],
             tokio::sync::watch::channel(Default::default()).1,
             Arc::new(crate::pictures::Pictures::new(
                 folder.path().join("pictures"),

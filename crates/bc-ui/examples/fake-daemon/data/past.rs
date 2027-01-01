@@ -352,6 +352,7 @@ pub fn go_on(
         highlights_more: 0,
         suggestion: None,
         opened_by: None,
+        approach: Default::default(),
     };
     write(world, thread, account, &session);
     world.past.waiting.insert(session.id, thread);

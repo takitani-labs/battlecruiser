@@ -268,16 +268,17 @@ impl Pane {
             .or_else(|| set.and_then(|(a, c)| mode(a, c)))
             .or_else(|| account?.mode.clone());
         let start = self.start(cx);
+        let skill = self.skill(cx);
         let mode = account.zip(mode).map(|(a, m)| mode_sign(&a.agent, m));
         let offers = set.is_some_and(|(a, _)| !a.modes.is_empty());
         let menu = self.menu.as_ref().filter(|m| m.what == Setting::Mode);
         let open = menu.is_some();
         let (starts, some) = (start.is_some(), mode.is_some());
-        let least = match u8::from(starts) + u8::from(some) {
-            0 => return None,
-            1 => 30.,
-            _ => 68.,
-        };
+        let signs = u8::from(starts) + u8::from(some) + u8::from(skill.is_some());
+        if signs == 0 {
+            return None;
+        }
+        let least = 38. * f32::from(signs) - 8.;
         let pane = cx.weak_entity();
         let picks = pane.clone();
         let told = move |step, cx: &mut App| {
@@ -290,6 +291,7 @@ impl Pane {
                 .flex()
                 .gap(px(8.))
                 .children(start.as_ref().map(|start| start(step < 2, cx)))
+                .children(skill.as_ref().map(|skill| skill(step < 2, cx)))
                 .children(mode.as_ref().map(|mode| {
                     let sign = mode(step < 1, cx).ml_auto();
                     if offers {

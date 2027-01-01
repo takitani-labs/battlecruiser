@@ -5,6 +5,7 @@ TurnStarted { by_agent: false }
 Read(7d37bc2e-a3c4-4edf-abf7-c77cbf6796be)
 Session("e3020c23-b604-4f78-8a72-f6d8d7f69f24")
 Mode(Mode { name: "bypass permissions", full: true })
+Quota(Quota { short: None, long: Some(Used { percent: 50, renews: Some(1798524000000) }) })
 #1 Running Agent Agent "Agent" "" ""
 #1 Running Agent Agent "Agent: Read m1.png and photograph server camera" "general-purpose" "" | Markdown "Read the file m1.png in the current directory with the Read tool, then call the tool photograph of the server camera. Then say done."
 #1 Running Agent Agent "Agent: Read m1.png and photograph server camera" "general-purpose · Haiku 5.5" ""

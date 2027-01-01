@@ -94,6 +94,7 @@ fn every_agent_answers_and_goes_on_in_a_new_process() {
                 was: Prompt::default(),
                 prompt: "m1".into(),
                 worktree: false,
+                approach: None,
             };
             let Reply::Thread(thread) = w.call(start) else {
                 panic!()
@@ -157,6 +158,7 @@ fn an_approval_reaches_the_window_and_the_answer_reaches_the_agent() {
         was: Prompt::default(),
         prompt: "m1".into(),
         worktree: false,
+        approach: None,
     });
     let answer = |w: &mut Window, turn, answer, subject: String| {
         let mut t = w.open(T);

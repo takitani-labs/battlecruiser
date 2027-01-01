@@ -11,6 +11,7 @@ Mode(Mode { name: "bypass permissions", full: true })
 #2 Running Bash Command "Sleep 2 seconds then echo two" "sleep 2; echo two" "" | Command "sleep 2; echo two"
 #3 Running Read Read "Read" "" ""
 #3 Running Read Read "Read notes.txt" "" "" |
+Quota(Quota { short: Some(Used { percent: 69, renews: Some(1798084200000) }), long: Some(Used { percent: 54, renews: Some(1798318800000) }) })
 #3 Done Read Read "Read notes.txt" "" "3 lines" | Source { from: 1 } "alpha\nbeta\ngamma\n"
 #1 Done Bash Command "Sleep 1 second then echo one" "sleep 1; echo one" "" | Command "sleep 1; echo one" Output "one"
 #2 Done Bash Command "Sleep 2 seconds then echo two" "sleep 2; echo two" "" | Command "sleep 2; echo two" Output "two"

@@ -62,11 +62,11 @@ fn home_with(shell: &str, more: &[(&str, &str)]) -> Home {
     let env = env.iter().chain(more);
     let env = env.map(|(name, value)| (name.into(), value.into()));
     let (tell, hub) = mpsc::channel(1000);
-    let screens = folder.path().join("screens");
+    let home = folder.path().to_owned();
     let terminals = Arc::new(Terminals::new(
         env.collect(),
         tell,
-        screens,
+        [home, "battlecruiserd".into()],
         tokio::sync::watch::channel(Default::default()).1,
         Arc::new(crate::pictures::Pictures::new(
             folder.path().join("pictures"),
@@ -118,11 +118,11 @@ impl Home {
 
     fn start(&mut self) {
         let (tell, hub) = mpsc::channel(1000);
-        let (env, screens) = (self.terminals.env.clone(), self.terminals.screens.clone());
+        let (env, home) = (self.terminals.env.clone(), self.terminals.home.clone());
         self.terminals = Arc::new(Terminals::new(
             env,
             tell,
-            screens,
+            [home, self.terminals.exe.clone()],
             tokio::sync::watch::channel(Default::default()).1,
             self.terminals.pictures.clone(),
         ));

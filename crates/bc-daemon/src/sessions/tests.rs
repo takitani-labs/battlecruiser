@@ -29,6 +29,7 @@ fn account(name: &str, present: bool) -> Account {
         defaults: Defaults::default(),
         limited_until: None,
         mode: None,
+        quota: None,
     }
 }
 

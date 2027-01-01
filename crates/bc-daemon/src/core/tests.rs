@@ -22,6 +22,7 @@ mod scenarios;
 mod sent;
 mod shells;
 mod simulation;
+mod skills;
 mod subagents;
 mod terminals;
 mod worktree;
@@ -48,6 +49,7 @@ fn account(name: &str) -> Account {
         defaults: Defaults::default(),
         limited_until: None,
         mode: None,
+        quota: None,
     }
 }
 fn req(n: u128) -> RequestId {
@@ -79,6 +81,7 @@ fn start() -> Call {
         was: Prompt::default(),
         prompt: "  \n  /test is a command\nmore".into(),
         worktree: false,
+        approach: None,
     }
 }
 fn send(n: u128, account: AccountId) -> Call {

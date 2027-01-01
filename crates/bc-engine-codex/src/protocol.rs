@@ -450,7 +450,9 @@ impl Wire {
             }
             "serverRequest/resolved" => self.asks.resolved(&params["requestId"], cx),
             "account/rateLimits/updated" if params["rateLimits"].is_object() => {
-                self.limits.update(&params["rateLimits"]);
+                if let Some(quota) = self.limits.update(&params["rateLimits"]) {
+                    cx.events.push(Event::Quota(quota));
+                }
             }
             "thread/tokenUsage/updated" if main => {
                 let count = params["tokenUsage"]["last"]["totalTokens"].as_u64();

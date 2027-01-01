@@ -526,6 +526,7 @@ fn picture_only_message_matches_the_recorded_line_and_stays_in_history() {
             was: Prompt::default(),
             prompt: prompt.clone(),
             worktree: false,
+            approach: None,
         }),
         Reply::Thread(T)
     );
@@ -582,6 +583,7 @@ fn the_first_choice_unlocks_only_its_settings_and_sessions_and_survives_a_restar
         was: Prompt::default(),
         prompt: "hello".into(),
         worktree: false,
+        approach: None,
     };
     for id in [1, 2] {
         assert_eq!(w.result(start(id)).unwrap_err().code, ErrorCode::NotFound);

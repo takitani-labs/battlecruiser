@@ -214,6 +214,7 @@ fn threads_that_need_the_person_come_first() {
         highlights_more: 0,
         suggestion: None,
         opened_by: None,
+        approach: Default::default(),
     };
     let snoozed = |id, at| Thread {
         snoozed: Some(at),
@@ -369,7 +370,7 @@ fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
 
 #[test]
 fn account_choices_survive_storage_and_the_wire() {
-    assert_eq!(PROTO, 52);
+    assert_eq!(PROTO, 53);
     let old = serde_json::json!({
         "id": 4, "name":"work", "engine":"claude", "home":"/work",
         "present":true, "models":[]

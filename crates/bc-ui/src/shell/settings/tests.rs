@@ -1,7 +1,9 @@
 use super::*;
 use crate::shell::tests::{Fixture, focused, hold, key, setup, snapshot};
 use crate::shell::view::View;
-use bc_proto::{AgentHint, ServerMsg, Shell as Snapshot};
+use bc_proto::{
+    AgentHint, CallError, ErrorCode, Model, ServerMsg, Shell as Snapshot, Skill, SkillSetup,
+};
 use gpui::{Bounds, KeyUpEvent, Modifiers, Pixels, TestAppContext, VisualTestContext, size};
 use gpui_component::theme::ThemeMode;
 use std::path::Path;
@@ -103,6 +105,131 @@ fn agent_hint_can_be_edited_disabled_and_restored(cx: &mut TestAppContext) {
     app.push(ServerMsg::Off([Feature::Agents].into()), cx);
     focused(cx, context::FEATURES);
     assert!(cx.debug_bounds("section Agents").is_none());
+}
+
+#[gpui::test]
+fn a_skill_is_switched_on_and_gets_a_line_up_of_other_models(cx: &mut TestAppContext) {
+    let mut data = snapshot(1);
+    data.skills = vec![Skill::Yamato.usual()];
+    let model = |id: &str, name: &str, efforts: &[&str]| Model {
+        id: id.into(),
+        name: name.into(),
+        efforts: efforts.iter().map(|e| (*e).into()).collect(),
+        efforts_later: false,
+        effort: None,
+        ultracode: false,
+    };
+    data.accounts[0].engine = "kimi".into();
+    data.accounts[0].models = vec![
+        model("k3", "Kimi K3", &["low", "high", "max"]),
+        model("fast", "Kimi fast", &[]),
+    ];
+    let account = data.accounts[0].id;
+    let (app, cx) = setup(cx, data);
+    cx.simulate_resize(size(px(1200.), px(1400.)));
+    key(cx, "ctrl-,");
+    assert_eq!(app.call().1, Call::LookForAccounts);
+    click(cx, "section Skills");
+    let saved = |cx: &mut VisualTestContext| -> SkillSetup {
+        let (id, call) = app.call();
+        let Call::SetSkill(setup) = call else {
+            panic!("expected a skill, got {call:?}");
+        };
+        app.push(ServerMsg::Skills(vec![setup.clone()]), cx);
+        app.reply(id, Reply::Done, cx);
+        setup
+    };
+    click(cx, "skill Yamato false");
+    assert!(saved(cx).on);
+    bounds(cx, "skill Yamato true");
+    click(cx, "In every new thread false");
+    assert!(saved(cx).always);
+
+    click(cx, "add line-up");
+    let setup = saved(cx);
+    assert_eq!((setup.lineups.len(), setup.lineups[1].id), (2, 2));
+    assert_eq!(setup.lineups[0].seats, setup.lineups[1].seats);
+    // Typing replaces the name that stands there.
+    cx.run_until_parked();
+    cx.simulate_input("Standard");
+    key(cx, "enter");
+    assert!(app.sent.is_empty(), "two cannot have one name");
+    key(cx, "ctrl-a");
+    cx.simulate_input("Night shift");
+    key(cx, "enter");
+    assert_eq!(saved(cx).lineups[1].name, "Night shift");
+    bounds(cx, "line-up Night shift true");
+
+    // The one who plans gets the best of the model, the one who writes the code a step less.
+    bounds(
+        cx,
+        "No account in use has gpt-6.3-astra. Choose another model.",
+    );
+    click(cx, "spec Model");
+    cx.simulate_input("k3");
+    key(cx, "enter");
+    let seat = |setup: &SkillSetup, stage: &str| setup.lineups[1].seats.get(stage).cloned();
+    let spec = seat(&saved(cx), "spec").unwrap();
+    assert_eq!((&*spec.engine, spec.model.as_deref()), ("kimi", Some("k3")));
+    assert_eq!((spec.effort.as_deref(), spec.account), (Some("max"), None));
+    click(cx, "exec Model");
+    cx.simulate_input("k3");
+    key(cx, "enter");
+    let exec = seat(&saved(cx), "exec").unwrap();
+    assert_eq!(exec.effort.as_deref(), Some("high"));
+    click(cx, "exec Account");
+    key(cx, "down");
+    key(cx, "enter");
+    assert_eq!(seat(&saved(cx), "exec").unwrap().account, Some(account));
+
+    click(cx, "final Model");
+    cx.simulate_input("k3");
+    key(cx, "enter");
+    saved(cx);
+    bounds(cx, "This model would review its own code.");
+    click(cx, "final Model");
+    cx.simulate_input("nobody");
+    key(cx, "enter");
+    let setup = saved(cx);
+    assert_eq!(seat(&setup, "final"), None);
+    let other = setup.lineups[0].clone();
+    assert_eq!(other, Skill::Yamato.usual().lineups[0]);
+
+    click(cx, "first line-up");
+    let setup = saved(cx);
+    let order: Vec<_> = setup.lineups.iter().map(|l| l.id).collect();
+    assert_eq!(order, [2, 1]);
+    click(cx, "delete line-up");
+    let (id, call) = app.call();
+    assert!(matches!(call, Call::SetSkill(setup) if setup.lineups == [other]));
+    let error = CallError {
+        code: ErrorCode::Internal,
+        message: "The disk is full".into(),
+    };
+    app.store.update(cx, |s, cx| s.reply(id, Err(error), cx));
+    cx.run_until_parked();
+    bounds(cx, "The disk is full");
+}
+
+#[gpui::test]
+fn escape_leaves_the_list_and_the_name_before_it_leaves_the_settings(cx: &mut TestAppContext) {
+    let mut data = snapshot(1);
+    data.skills = vec![Skill::Yamato.usual()];
+    let (app, cx) = setup(cx, data);
+    key(cx, "ctrl-,");
+    assert_eq!(app.call().1, Call::LookForAccounts);
+    click(cx, "section Skills");
+    click(cx, "rename line-up");
+    bounds(cx, "line-up name");
+    key(cx, "escape");
+    assert!(cx.debug_bounds("line-up name").is_none());
+    click(cx, "review Model");
+    assert!(cx.debug_bounds("exec Model").is_none());
+    key(cx, "escape");
+    bounds(cx, "exec Model");
+    assert!(app.sent.is_empty());
+    key(cx, "escape");
+    assert!(cx.debug_bounds("skills").is_none());
 }
 
 #[gpui::test]
@@ -453,6 +580,7 @@ fn ctrl_tab_moves_between_settings_sections_without_leaving_capture_or_first_run
         Section::Worktrees,
         Section::Translation,
         Section::Agents,
+        Section::Skills,
         Section::Links,
         Section::Shortcuts,
     ];

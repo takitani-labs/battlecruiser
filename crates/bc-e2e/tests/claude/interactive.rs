@@ -783,6 +783,7 @@ exec sleep 60
             was: Prompt::default(),
             prompt: "check this".into(),
             worktree: true,
+            approach: None,
         }),
         Reply::Thread(T)
     );
@@ -839,6 +840,7 @@ exec sleep 60
         was: Prompt::default(),
         prompt: "a\nb".into(),
         worktree: true,
+        approach: None,
     };
     assert_eq!(w.call(call.clone()), Reply::Thread(T));
     assert_eq!(w.call(call), Reply::Thread(T));
@@ -851,6 +853,90 @@ exec sleep 60
     assert!(t.live.pending.is_empty());
     assert!(t.live.interactive.is_some_and(|o| o.ready && o.recorded));
     assert_eq!(shell(&mut w).threads.len(), 1);
+    assert_eq!(
+        w.call(Call::CloseThread {
+            thread: T,
+            stop: false
+        }),
+        Reply::Done
+    );
+    home.stop(true);
+}
+
+#[test]
+fn a_skill_reaches_a_hybrid_agent_and_the_transcript_keeps_the_words_of_the_person() {
+    let told = ["fix it", "and the tests"].map(|task| {
+        format!("Do this with Yamato, a skill of Battlecruiser. Run \"$BATTLECRUISERD\" agents skill yamato standard and follow what it prints.\n\n{task}")
+    });
+    // The hint for checks goes with the first message too, before the skill.
+    let told = [
+        format!("{}\n\n{}", machines::CHECK_HINT, told[0]),
+        told[1].clone(),
+    ];
+    let typed = (told.each_ref()).map(|told| format!("\x1b[200~{told}\x1b[201~\r"));
+    let [first, second] = told.map(|t| json!({"type":"user","message":{"content":t}}));
+    let script = format!(
+        r#"#!/bin/sh
+set -eu
+while [ "$1" != --session-id ]; do shift; done
+dir="$CLAUDE_CONFIG_DIR/projects/$(printf %s "$PWD" | tr -c 'a-zA-Z0-9' '-')"
+mkdir -p "$dir"
+"$BATTLECRUISERD" agents skill yamato > "$HOME/guide"
+stty raw -echo
+printf '\033[?2004hready'
+head -c{} > "$HOME/typed"
+cat >> "$dir/$2.jsonl" <<'END'
+{first}
+END
+head -c{} > "$HOME/more"
+until [ -e "$HOME/go" ]; do sleep 0.05; done
+cat >> "$dir/$2.jsonl" <<'END'
+{second}
+{{"type":"assistant","message":{{"content":[{{"type":"text","text":"saved reply"}}],"stop_reason":"end_turn"}}}}
+{{"type":"system","subtype":"turn_duration"}}
+END
+exec sleep 60
+"#,
+        typed[0].len(),
+        typed[1].len(),
+    );
+    let (mut home, mut w, project) = prepared(&script, true);
+    enable_checks(&home);
+    let mut skill = Skill::Yamato.usual();
+    skill.on = true;
+    assert_eq!(w.call(Call::SetSkill(skill)), Reply::Done);
+    let call = Call::StartInteractive {
+        project,
+        request: RequestId::new_v4(),
+        config: config(1),
+        was: Prompt::default(),
+        prompt: "/yamato fix it".into(),
+        worktree: false,
+        approach: None,
+    };
+    assert_eq!(w.call(call), Reply::Thread(T));
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| t.live.pending.is_empty());
+    let instance = t.live.interactive.unwrap().instance;
+    let terminal = |call| Call::AgentTerminal { instance, call };
+    until(WAIT, || {
+        format!("{:?}", w.call(terminal(Pty::Show(SIZE))))
+            .contains("ready")
+            .then_some(())
+    });
+    let more = Pty::Submit("/yamato and the tests".into());
+    assert_eq!(w.call(terminal(more)), Reply::Done);
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| !t.live.pending.is_empty());
+    assert_eq!(t.live.pending[0].prompt.text, "/yamato and the tests");
+    fs::write(home.path("go"), "").unwrap();
+    w.fold(&mut t, |t| {
+        t.page.turns.first().is_some_and(|turn| turn.end.is_some())
+    });
+    assert_eq!([home.read("typed"), home.read("more")], typed);
+    assert_eq!(users(&t), ["/yamato fix it", "/yamato and the tests"]);
+    assert!(t.live.pending.is_empty());
+    assert!(home.read("guide").contains("start yamato:standard:STAGE"));
     assert_eq!(
         w.call(Call::CloseThread {
             thread: T,

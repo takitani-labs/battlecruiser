@@ -192,6 +192,7 @@ exec sleep 60
         was: Prompt::default(),
         prompt: "hello".into(),
         worktree: false,
+        approach: None,
     };
     assert_eq!(w.call(call), Reply::Thread(T));
     until(WAIT, || home.path("typed").exists().then_some(()));

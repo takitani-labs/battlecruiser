@@ -11,6 +11,7 @@ fn start_in_worktree(n: u128) -> Call {
         was: "fix it".into(),
         prompt: "fix it".into(),
         worktree: true,
+        approach: None,
     }
 }
 
@@ -393,6 +394,7 @@ fn a_worktree_stays_while_somebody_works_in_it() {
             was: Prompt::default(),
             prompt: "other".into(),
             worktree: false,
+            approach: None,
         });
         let out = c.exit();
         let refused = busy.then(|| (1, 9, works()));

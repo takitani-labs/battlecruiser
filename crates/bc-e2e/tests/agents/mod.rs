@@ -119,6 +119,7 @@ fn an_agent_opens_another_in_its_worktree_and_reads_its_answer() {
         was: Prompt::default(),
         prompt: "m1".into(),
         worktree: true,
+        approach: None,
     };
     assert_eq!(w.call(call), Reply::Thread(T));
     w.ended();
@@ -205,5 +206,89 @@ fn messages_answers_and_refusals() {
     };
     assert_eq!(w.call(off), Reply::Done);
     assert!(!agents(&home, &["list"]).status.success());
+    home.stop(true);
+}
+
+#[test]
+fn a_skill_says_how_to_work_and_who_does_each_stage() {
+    let mut home = Home::new(
+        "in Do this with Yamato, a skill of Battlecruiser. Run \"$BATTLECRUISERD\" agents skill yamato standard and follow what it prints.\nin \nin m1\nout begin\nout read\nout done\neof",
+    );
+    let from = FROM.replace("m1", "/yamato m1");
+    home.write(
+        "b/script",
+        &format!("in q1\nin \nin {from}\nout begin\nout read\nout text\nout a1\nout finish\nout done\neof"),
+    );
+    let mut w = home.start();
+    let project = w.project(&home);
+    let Reply::Shell(shell) = w.call(Call::Watch) else {
+        panic!()
+    };
+    let engine = shell.accounts[0].engine.clone();
+    let mut setup = Skill::Yamato.usual();
+    for seat in setup.lineups[0].seats.values_mut() {
+        *seat = Seat {
+            engine: engine.clone(),
+            model: None,
+            effort: None,
+            account: None,
+        };
+    }
+    setup.lineups[0].seats.remove("review");
+    let refused = |home: &Home, args: &[&str], why: &str| {
+        fs::write(home.path("log"), "").unwrap();
+        assert!(!agents(home, args).status.success());
+        let log = home.read("log");
+        assert!(log.contains(why), "{args:?}: {log}");
+    };
+    setup.on = true;
+    assert_eq!(w.call(Call::SetSkill(setup.clone())), Reply::Done);
+    let call = Call::Start {
+        request: RequestId::from_u128(1),
+        project,
+        config: config(1),
+        was: Prompt::default(),
+        prompt: "/yamato m1".into(),
+        worktree: false,
+        approach: None,
+    };
+    assert_eq!(w.call(call), Reply::Thread(T));
+    let t = w.ended();
+    assert_eq!(t.page.items[0].content, Content::User("/yamato m1".into()));
+
+    let guide = String::from_utf8(agents(&home, &["skill", "yamato"]).stdout).unwrap();
+    assert!(guide.contains("start yamato:standard:STAGE"), "{guide}");
+    assert!(guide.contains("## exec") && !guide.contains("## review"));
+    for (args, why) in [
+        (&["skill", "zergling"][..], "zergling is not switched on"),
+        (&["skill", "yamato", "other"], "There is no line-up other"),
+        (&["start", "yamato:review", "q"], "has no stage review"),
+        (
+            &[
+                "start",
+                "--except",
+                "1",
+                "--except",
+                "2",
+                "yamato:exec",
+                "q",
+            ],
+            "No other account has",
+        ),
+    ] {
+        refused(&home, args, why);
+    }
+    let args = ["start", "--wait", "--except", "1", "yamato:exec", "q1"];
+    let stage = said(&home, &args);
+    assert_eq!(stage["answer"], "a1");
+    assert_eq!(
+        (&stage["account"], &stage["account_id"]),
+        (&json!("b"), &json!(2))
+    );
+
+    setup.on = false;
+    assert_eq!(w.call(Call::SetSkill(setup)), Reply::Done);
+    refused(&home, &["skill", "yamato"], "yamato is not switched on");
+    refused(&home, &["start", "yamato:exec", "q"], "not switched on");
     home.stop(true);
 }

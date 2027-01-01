@@ -789,6 +789,12 @@ impl Shell {
         .on_action(cx.listener(|s, _: &keys::ShowStarts, w, cx| {
             s.settings(settings::Section::Worktrees, None, w, cx)
         }))
+        .on_action(cx.listener(|s, _: &keys::ShowSkills, w, cx| {
+            s.settings(settings::Section::Skills, None, w, cx)
+        }))
+        .on_action(cx.listener(|s, with: &keys::WorkWith, _, cx| {
+            s.pane.update(cx, |pane, cx| pane.work_with(with.0, cx))
+        }))
         .on_action(cx.listener(|s, one: &keys::OpenThread, w, cx| {
             s.uncover(w, cx);
             s.open(Showing::Thread(one.0), w, cx);

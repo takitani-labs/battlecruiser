@@ -5,6 +5,8 @@ pub(super) struct First {
     pub was: Prompt,
     pub prompt: Prompt,
     pub interactive: bool,
+    /// `None`: as the person set it for new threads.
+    pub approach: Option<Approach>,
 }
 
 pub(super) fn thread(call: &Call) -> Option<ThreadId> {
@@ -20,6 +22,7 @@ pub(super) fn thread(call: &Call) -> Option<ThreadId> {
         | Call::Answer { thread, .. }
         | Call::AnswerFor { thread, .. }
         | Call::Configure { thread, .. }
+        | Call::SetApproach { thread, .. }
         | Call::Rename { thread, .. }
         | Call::CloseThread { thread, .. }
         | Call::ReopenThread { thread }
@@ -262,6 +265,7 @@ impl Core {
                             r.row.config = config;
                         }
                     }
+                    Call::SetApproach { approach, .. } => r.row.approach = approach,
                     Call::Rename { title, .. } => {
                         r.row.title = title;
                         db::set_manual_title(&c.db, id)?;
@@ -361,6 +365,11 @@ impl Core {
                 let shell = Shell {
                     search,
                     in_worktrees: db::in_worktrees(&self.db)?,
+                    skills: if self.is_phone(token.0) {
+                        vec![]
+                    } else {
+                        db::skills(&self.db)?
+                    },
                     off,
                     translation,
                     releases,
@@ -413,6 +422,19 @@ impl Core {
                     Ok(Reply::AgentHint(hint))
                 }
             }
+            Call::SetSkill(setup) => match setup.check() {
+                Err(why) => Err(why),
+                Ok(()) => {
+                    let mut all = db::skills(&self.db)?;
+                    all.iter_mut()
+                        .filter(|known| known.skill == setup.skill)
+                        .for_each(|known| known.clone_from(&setup));
+                    self.db
+                        .execute("UPDATE setup SET skills=?", [db::json(&all)?])?;
+                    self.send(self.windows(), ServerMsg::Skills(all));
+                    Ok(Reply::Done)
+                }
+            },
             Call::Choose { accounts, search } => {
                 let choices: HashMap<_, _> = accounts.into_iter().collect();
                 let mut accounts = db::accounts(&self.db)?;
@@ -524,6 +546,7 @@ impl Core {
                 was,
                 prompt,
                 worktree,
+                approach,
             }
             | Call::StartInteractive {
                 request,
@@ -532,6 +555,7 @@ impl Core {
                 was,
                 prompt,
                 worktree,
+                approach,
             } => {
                 let path = self
                     .db
@@ -559,6 +583,7 @@ impl Core {
                             was,
                             prompt,
                             interactive,
+                            approach,
                         }),
                     );
                     if worktree {
@@ -953,11 +978,21 @@ impl Core {
         (worktree, opened_by): (Option<&Worktree>, Option<ThreadId>),
     ) -> Sql<ThreadId> {
         let id = ThreadId(self.id()?);
+        let approach = match message.as_ref().and_then(|m| m.approach) {
+            Some(approach) => approach,
+            None => {
+                let usual = db::skills(&self.db)?.into_iter().map(|s| s.approach());
+                usual
+                    .into_iter()
+                    .find(|a| !a.is_alone())
+                    .unwrap_or_default()
+            }
+        };
         self.db
             .prepare_cached(
                 "INSERT INTO threads
-            (id,project,cwd,title,account,model,effort,ultracode,mode,outcome_state,since,returned,unseen,worktree,opened_by,teleport)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?)",
+            (id,project,cwd,title,account,model,effort,ultracode,mode,outcome_state,since,returned,unseen,worktree,opened_by,teleport,approach)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)",
             )?
             .execute(params![
                 id.0,
@@ -974,12 +1009,14 @@ impl Core {
                 self.now,
                 worktree.map(db::json).transpose()?,
                 opened_by.map(|by| by.0),
-                config.teleport.as_ref().map(db::json).transpose()?
+                config.teleport.as_ref().map(db::json).transpose()?,
+                db::kept_approach(&approach)?
             ])?;
         let Some(First {
             was,
             prompt,
             interactive,
+            ..
         }) = message
         else {
             self.push_project(project)?;
@@ -1211,6 +1248,7 @@ impl Core {
                     a.models.clear();
                 }
                 a.limited_until = old.limited_until;
+                a.quota = old.quota;
                 // Until the agent says something else.
                 if a.modes.is_empty()
                     && let Some(refused) = old.mode.as_ref().filter(|mode| !mode.full)
@@ -1283,6 +1321,7 @@ impl Core {
 fn for_phone(account: &mut Account) {
     account.models.clear();
     account.defaults = Defaults::default();
+    account.quota = None;
 }
 
 pub(super) fn title(prompt: &Prompt) -> String {

@@ -8,8 +8,8 @@ use crate::transcript::SignIn;
 use bc_proto::{
     Access, Account, AccountId, Albums, Append, Call, CallError, Change, ClientMsg, Content, Draft,
     ErrorCode, Feature, Follow, Item, ItemId, LinkSyncStatus, Millis, Page, PhoneCall, Phones,
-    Place, Project, ProjectId, Recent, Release, Reply, SavedLink, ServerMsg, Shell, Status,
-    Subagent, Subagents, Thread, ThreadId, Transcript, TranslationFlags, Version, encode,
+    Place, Project, ProjectId, Recent, Release, Reply, SavedLink, ServerMsg, Shell, SkillSetup,
+    Status, Subagent, Subagents, Thread, ThreadId, Transcript, TranslationFlags, Version, encode,
 };
 use gpui::{AppContext as _, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 use smol::channel::{Receiver, Sender, bounded};
@@ -41,6 +41,7 @@ pub struct Store {
     sign_ins: HashMap<AccountId, (SignIn, Option<Task<()>>)>,
     search: Option<bool>,
     in_worktrees: bool,
+    skills: Vec<SkillSetup>,
     projects: BTreeMap<ProjectId, Project>,
     tints: HashMap<ProjectId, usize>,
     several: bool,
@@ -245,6 +246,7 @@ impl Store {
             recent: None,
             search: None,
             in_worktrees: false,
+            skills: vec![],
             phones: None,
             links_inbox: 0,
             links: None,
@@ -387,6 +389,15 @@ impl Store {
     /// Whether new threads start in a worktree when their project has no choice of its own.
     pub fn in_worktrees(&self) -> bool {
         self.in_worktrees
+    }
+
+    /// Also those that are switched off. None while agents cannot open threads.
+    pub fn skills(&self) -> &[SkillSetup] {
+        if self.has(Feature::Agents) {
+            &self.skills
+        } else {
+            &[]
+        }
     }
 
     pub fn starts_in_worktree(&self, project: ProjectId) -> bool {
@@ -822,6 +833,10 @@ impl Store {
                 self.in_worktrees = on;
                 Some(StoreEvent::Projects)
             }
+            ServerMsg::Skills(skills) => {
+                self.skills = skills;
+                Some(StoreEvent::Features)
+            }
             ServerMsg::Account(account) => {
                 if self.search == Some(true)
                     && chosen(&account) != self.accounts.get(&account.id).and_then(chosen)
@@ -1032,6 +1047,7 @@ impl Store {
         changed.push(StoreEvent::Features);
         self.search = shell.search;
         self.in_worktrees = shell.in_worktrees;
+        self.skills = shell.skills;
         self.accounts = accounts;
         self.projects = shell.projects.into_iter().map(|p| (p.id, p)).collect();
         self.threads = shell.threads.into_iter().map(|t| (t.id, t)).collect();

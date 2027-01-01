@@ -15,6 +15,7 @@ mod phone;
 mod prompt;
 mod release;
 mod session;
+mod skill;
 mod subagent;
 pub mod terminal;
 mod transcript;
@@ -32,6 +33,7 @@ pub use phone::*;
 pub use prompt::*;
 pub use release::*;
 pub use session::*;
+pub use skill::*;
 pub use subagent::*;
 pub use transcript::*;
 pub use translation::*;
@@ -41,7 +43,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Raise it with any change that an older client or daemon would misread.
-pub const PROTO: u32 = 52;
+pub const PROTO: u32 = 53;
 
 /// The longest line the daemon reads from a client. It holds the largest picture with room to spare.
 pub const MAX_CALL_BYTES: usize = 32 * 1024 * 1024;
@@ -106,6 +108,8 @@ pub enum ServerMsg {
     Search(bool),
     /// `Shell::in_worktrees`
     InWorktrees(bool),
+    /// `Shell::skills`. Windows only.
+    Skills(Vec<SkillSetup>),
     QuickRepliesChanged,
     /// The whole set of disabled features relevant to the client.
     Off(BTreeSet<Feature>),

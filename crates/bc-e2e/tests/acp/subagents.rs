@@ -25,6 +25,7 @@ fn seen(scene: &str, turns: usize, accounts: &[i64]) -> Vec<Seen> {
             was: Prompt::default(),
             prompt: "m1".into(),
             worktree: false,
+            approach: None,
         };
         let Reply::Thread(thread) = w.call(start) else {
             panic!()

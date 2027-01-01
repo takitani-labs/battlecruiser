@@ -124,6 +124,8 @@ impl Core {
             | Call::DictateWith(_)
             | Call::AgentHint
             | Call::SetAgentHint(_)
+            | Call::SetSkill(_)
+            | Call::SetApproach { .. }
             | Call::Translate { .. }
             | Call::Translation
             | Call::TranslateWith(_)

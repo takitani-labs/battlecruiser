@@ -97,6 +97,7 @@ fn accounts(engines: &Engines, homes: &Homes) -> Vec<Account> {
                 effort,
                 defaults: Defaults::default(),
                 limited_until: None,
+                quota: None,
             });
         }
     }
@@ -123,7 +124,7 @@ pub async fn serve(
     let terminals = Arc::new(Terminals::new(
         env.clone(),
         tx.clone(),
-        dir.join("screens"),
+        [dir.to_owned(), exe.clone()],
         homes.subscribe(),
         pictures.clone(),
     ));

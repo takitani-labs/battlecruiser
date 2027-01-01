@@ -34,6 +34,7 @@ fn first_in_terminal() -> Call {
             pictures: vec![picture(1)],
         },
         worktree: false,
+        approach: None,
     }
 }
 

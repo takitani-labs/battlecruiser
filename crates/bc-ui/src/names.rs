@@ -92,6 +92,7 @@ mod tests {
             defaults: Defaults::default(),
             limited_until: None,
             mode: None,
+            quota: None,
         }
     }
 

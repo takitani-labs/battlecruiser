@@ -288,6 +288,7 @@ fn start_and_send_learn_once_per_request_and_respect_reply_choices() {
         was: Prompt::default(),
         prompt: "Go".into(),
         worktree: false,
+        approach: None,
     };
     assert!(changed(&c.call_as(1, start.clone())));
     assert!(!changed(&c.call_as(2, start)));

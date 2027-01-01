@@ -371,7 +371,7 @@ fn settings_show_each_layout_as_it_is_chosen(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("thread tabs").is_none());
     key(
         cx,
-        "ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-,",
+        "ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-, ctrl-,",
     );
     focused(cx, context::ACCOUNTS);
     click_on(cx, "section Layout");

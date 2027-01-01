@@ -1,4 +1,4 @@
-use crate::{Look, Prompt, Tree, Worktree};
+use crate::{Approach, Look, Prompt, Quota, Tree, Worktree};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -51,6 +51,9 @@ pub struct Account {
     pub defaults: Defaults,
     /// It hit a usage limit, which resets then.
     pub limited_until: Option<Millis>,
+    /// `None` until it ran once. Empty when its vendor does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota: Option<Quota>,
     /// The one it works in when the person chose none.
     #[serde(default)]
     pub mode: Option<Mode>,
@@ -237,6 +240,8 @@ pub struct Thread {
     /// The thread whose agent opened this one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opened_by: Option<ThreadId>,
+    #[serde(default, skip_serializing_if = "Approach::is_alone")]
+    pub approach: Approach,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

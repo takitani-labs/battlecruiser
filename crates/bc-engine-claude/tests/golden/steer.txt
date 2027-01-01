@@ -7,6 +7,7 @@ Session("da2e5622-52b7-4c70-8bbf-d2b8967bafe7")
 Mode(Mode { name: "bypass permissions", full: true })
 #1 Running Bash Command "Run" "" ""
 #1 Running Bash Command "Sleep 6 seconds then print first-done" "sleep 6; echo first-done" "" | Command "sleep 6; echo first-done"
+Quota(Quota { short: Some(Used { percent: 63, renews: Some(1798084200000) }), long: Some(Used { percent: 53, renews: Some(1798318800000) }) })
 > {"type":"user","uuid":"d0f3b04b-7234-4c44-a404-c7718007b1de","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"Also include the word PINEAPPLE in your reply."}]}}
 #1 Running Bash Command "Sleep 6 seconds then print first-done" "sleep 6; echo first-done" "" | Command "sleep 6; echo first-done" Output "" file="/tmp/claude-1000/-home-dev-demo/da2e5622-52b7-4c70-8bbf-d2b8967bafe7/tasks/b87xgls2l.output"
 #1 Done Bash Command "Sleep 6 seconds then print first-done" "sleep 6; echo first-done" "" | Command "sleep 6; echo first-done" Output "first-done"
@@ -14,4 +15,5 @@ Read(d0f3b04b-7234-4c44-a404-c7718007b1de)
 #2 Running Text("I ran `")
 +2 "sleep 6; echo first-done` in Bash, and it printed `first-done`. PINEAPPLE."
 #2 Done Text("I ran `sleep 6; echo first-done` in Bash, and it printed `first-done`. PINEAPPLE.")
+Quota(Quota { short: Some(Used { percent: 64, renews: Some(1798084200000) }), long: Some(Used { percent: 53, renews: Some(1798318800000) }) })
 TurnEnded(Completed)

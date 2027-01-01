@@ -152,6 +152,9 @@ pub struct Terminals {
     pictures: Arc<crate::pictures::Pictures>,
     /// What the shells showed when the daemon stopped. The next ones start under that.
     screens: PathBuf,
+    home: PathBuf,
+    /// The daemon itself, for agents that open threads.
+    exe: PathBuf,
     /// Since when systemd does not answer.
     silent: Mutex<Option<tokio::time::Instant>>,
     inner: Mutex<Inner>,
@@ -238,7 +241,7 @@ impl Terminals {
     pub fn new(
         env: Env,
         hub: Sender,
-        screens: PathBuf,
+        [home, exe]: [PathBuf; 2],
         in_use: InUse,
         pictures: Arc<crate::pictures::Pictures>,
     ) -> Self {
@@ -247,7 +250,9 @@ impl Terminals {
             hub,
             in_use,
             pictures,
-            screens,
+            screens: home.join("screens"),
+            home,
+            exe,
             silent: Mutex::default(),
             inner: Mutex::default(),
         }

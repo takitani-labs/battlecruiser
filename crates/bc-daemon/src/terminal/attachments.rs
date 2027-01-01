@@ -17,6 +17,32 @@ impl Attached {
         !self.prompt.pictures.is_empty()
     }
 
+    /// Of a message without pictures.
+    pub(super) fn words(echo: &str, prompt: Prompt) -> Self {
+        Self {
+            echo: echo.into(),
+            prompt,
+        }
+    }
+
+    /// What the person wrote, when the agent got more than that.
+    pub(super) fn of(self, prompt: Prompt) -> Self {
+        Self { prompt, ..self }
+    }
+
+    /// Several can wait for an agent that works. One that it records in other words stays as it recorded it.
+    pub(super) fn restore_words(pending: &mut Vec<Self>, event: &mut Event) {
+        if let Event::Item {
+            parent: None,
+            content: Content::User(prompt),
+            ..
+        } = event
+            && let Some(at) = (pending.iter()).position(|p| p.echo.trim() == prompt.text.trim())
+        {
+            *prompt = pending.remove(at).prompt;
+        }
+    }
+
     pub(super) fn prepare(
         prompt: Prompt,
         pictures: &Pictures,
@@ -134,6 +160,31 @@ mod tests {
         assert!(matches!(event, Event::Item { content: Content::User(p), .. } if p == prompt));
         fs::write(&png, "edited").unwrap();
         assert_eq!(pictures.data(a.id, false, true).unwrap(), "iVBORw0KGgo=");
+    }
+
+    #[test]
+    fn several_messages_get_back_the_words_of_the_person_and_others_stay() {
+        let wait = ["one", "two"].map(|text| {
+            let echo = format!("{text}\n\n(More for the agent)");
+            Attached::words(&echo, text.into())
+        });
+        let mut pending = Vec::from(wait);
+        let mut heard = |text: &str| {
+            let mut event = user(text);
+            Attached::restore_words(&mut pending, &mut event);
+            let Event::Item {
+                content: Content::User(prompt),
+                ..
+            } = event
+            else {
+                panic!()
+            };
+            (prompt.text, pending.len())
+        };
+        assert_eq!(heard("three"), ("three".into(), 2));
+        assert_eq!(heard("two\n\n(More for the agent)\n"), ("two".into(), 1));
+        assert_eq!(heard("one\n\n(More for the agent)"), ("one".into(), 0));
+        assert_eq!(heard("one"), ("one".into(), 0));
     }
 
     #[test]

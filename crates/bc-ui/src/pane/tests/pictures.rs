@@ -309,6 +309,7 @@ fn a_new_thread_can_start_with_only_a_picture_in_the_background(cx: &mut TestApp
             was: p.clone(),
             prompt: p,
             worktree: false,
+            approach: None,
         }
     );
     ui.reply(id, Ok(Reply::Thread(TWO)));

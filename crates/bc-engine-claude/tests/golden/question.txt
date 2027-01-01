@@ -10,6 +10,7 @@ Mode(Mode { name: "bypass permissions", full: true })
 Asked { ask: "a079cb6d-0520-4673-bf3f-b8b8bbf64d4f", what: Questions([Question { header: "Indentation", text: "Do you prefer tabs or spaces?", multi: false, choices_only: false, choices: [Choice { label: "Tabs", text: "Indent with tab characters.", preview: None }, Choice { label: "Spaces", text: "Indent with space characters.", preview: None }] }]) }
 > {"type":"control_response","response":{"subtype":"success","request_id":"a079cb6d-0520-4673-bf3f-b8b8bbf64d4f","response":{"behavior":"allow","updatedInput":{"questions":[{"question":"Do you prefer tabs or spaces?","header":"Indentation","options":[{"label":"Tabs","description":"Indent with tab characters."},{"label":"Spaces","description":"Indent with space characters."}],"multiSelect":false}],"answers":{"Do you prefer tabs or spaces?":"Spaces"}}}}}
 #1 Done AskUserQuestion Question "Question: Indentation" "Spaces" "" | Markdown "Do you prefer tabs or spaces?\n\n- [ ] Tabs: Indent with tab characters.\n- [x] Spaces: Indent with space characters.\n"
+Quota(Quota { short: Some(Used { percent: 64, renews: Some(1798084200000) }), long: Some(Used { percent: 53, renews: Some(1798318800000) }) })
 #2 Running Text("Sp")
 +2 "aces"
 #2 Done Text("Spaces")

@@ -178,6 +178,7 @@ fn a_session_becomes_a_thread_with_the_times_that_it_had() {
         highlights_more: 0,
         suggestion: None,
         opened_by: None,
+        approach: Default::default(),
     };
     assert_eq!(shell.threads, [row]);
     assert_eq!(shell.projects[0].config, Some(config(A)));
@@ -596,6 +597,7 @@ fn it_runs_on_the_account_of_the_project_if_that_can_open_it() {
             was,
             prompt,
             worktree: false,
+            approach: None,
         });
         let session = "old".to_owned();
         c.call_as(

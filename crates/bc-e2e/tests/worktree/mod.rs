@@ -43,6 +43,7 @@ fn start(n: u128, project: ProjectId) -> Call {
         was: TITLE.into(),
         prompt: TITLE.into(),
         worktree: true,
+        approach: None,
     }
 }
 
@@ -103,6 +104,7 @@ fn a_file_that_the_conversation_names_can_be_read() {
         was,
         prompt,
         worktree,
+        approach: None,
     };
     assert_eq!(w.call(call), Reply::Thread(T));
     w.ended();
@@ -632,6 +634,7 @@ fn a_worktree_that_an_agent_makes_by_itself_is_shown_until_it_is_gone() {
         was,
         prompt,
         worktree: false,
+        approach: None,
     };
     assert_eq!(w.call(call), Reply::Thread(T));
     w.ended();

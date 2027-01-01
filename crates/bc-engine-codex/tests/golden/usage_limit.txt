@@ -10,8 +10,10 @@ TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000001)
 #1 Running Text("Fine.")
 #1 Done Text("Fine.")
+Quota(Quota { short: Some(Used { percent: 12, renews: Some(1798160000000) }), long: Some(Used { percent: 50, renews: Some(1798600000000) }) })
 TurnEnded(Completed)
 > {"id":5,"method":"turn/start","params":{"threadId":"01a2ab2f-1540-7c20-b174-b12f31bdb978","input":[{"type":"text","text":"Two"}],"clientUserMessageId":"00000000-0000-4000-8000-000000000002"}}
 TurnStarted { by_agent: false }
 Read(00000000-0000-4000-8000-000000000002)
+Quota(Quota { short: Some(Used { percent: 12, renews: Some(1798160000000) }), long: Some(Used { percent: 100, renews: Some(1798600000000) }) })
 TurnEnded(Failed(Limit { name: "weekly limit", until: Some(1798600000000) }))

@@ -1,5 +1,6 @@
 mod agents;
 mod links;
+mod skills;
 mod themes;
 
 use super::accounts::{Accounts, check};
@@ -24,6 +25,7 @@ use gpui::{
 };
 use gpui_component::{Theme, scroll::ScrollableElement as _};
 use links::LinkSettings;
+use skills::SkillSettings;
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,6 +39,7 @@ pub(super) enum Section {
     Translation,
     Links,
     Agents,
+    Skills,
     #[cfg(unix)]
     Machines,
     Shortcuts,
@@ -54,6 +57,7 @@ impl Section {
             Self::Translation => "Translation",
             Self::Links => "Inbox",
             Self::Agents => "Agents",
+            Self::Skills => "Skills",
             #[cfg(unix)]
             Self::Machines => "Machines",
             Self::Shortcuts => "Shortcuts",
@@ -71,6 +75,7 @@ impl Section {
             Self::Translation => "bc/translate.svg",
             Self::Links => "bc/inbox.svg",
             Self::Agents => "bc/branches.svg",
+            Self::Skills => "bc/yamato.svg",
             #[cfg(unix)]
             Self::Machines => "icons/network.svg",
             Self::Shortcuts => "bc/keyboard.svg",
@@ -172,6 +177,7 @@ pub(super) struct Settings {
     translation: Entity<TranslationSettings>,
     links: Entity<LinkSettings>,
     agents: Entity<AgentSettings>,
+    skills: Entity<SkillSettings>,
     #[cfg(unix)]
     machines: Option<Entity<machines::MachineSettings>>,
     shortcuts: Entity<Shortcuts>,
@@ -282,6 +288,7 @@ impl Settings {
         let rows = (0..Feature::ALL.len().max(LAYOUT.len()).max(Scheme::ALL.len()))
             .map(|_| cx.focus_handle().tab_stop(true))
             .collect();
+        let scroll = ScrollHandle::new();
         cx.on_release(|s, cx| s.clear_examples(None, cx)).detach();
         let starts = cx.new(|cx| Starts::new(store.clone(), cx));
         Self {
@@ -290,6 +297,7 @@ impl Settings {
             translation: cx.new(|cx| TranslationSettings::new(store.clone(), window, cx)),
             links: cx.new(|cx| LinkSettings::new(store.clone(), window, cx)),
             agents: cx.new(|cx| AgentSettings::new(store.clone(), window, cx)),
+            skills: cx.new(|cx| SkillSettings::new(store.clone(), scroll.clone(), cx)),
             #[cfg(unix)]
             machines: None,
             shortcuts: cx.new(|cx| Shortcuts::new(shell.clone(), store.clone(), cx)),
@@ -298,7 +306,7 @@ impl Settings {
             starts,
             section,
             rows,
-            scroll: ScrollHandle::new(),
+            scroll,
             waiting: None,
             error: None,
             question: None,
@@ -397,6 +405,7 @@ impl Settings {
             Section::Translation => self.translation.update(cx, |v, cx| v.focus(window, cx)),
             Section::Links => self.links.update(cx, |v, cx| v.focus(window, cx)),
             Section::Agents => self.agents.update(cx, |v, cx| v.focus(window, cx)),
+            Section::Skills => self.skills.update(cx, |v, cx| v.focus(window, cx)),
             #[cfg(unix)]
             Section::Machines => {
                 if let Some(machines) = &self.machines {
@@ -423,6 +432,7 @@ impl Settings {
             (Feature::Dictation, Section::Dictation, "Dictation"),
             (Feature::Translate, Section::Translation, "Translation"),
             (Feature::Agents, Section::Agents, "Agents"),
+            (Feature::Agents, Section::Skills, "Skills"),
             #[cfg(unix)]
             (Feature::Machines, Section::Machines, "Machines"),
             (Feature::Links, Section::Links, "Inbox"),
@@ -1120,6 +1130,7 @@ impl Render for Settings {
                 .child(self.translation.clone()),
             Section::Links => div().id("links settings").child(self.links.clone()),
             Section::Agents => div().id("agent settings").child(self.agents.clone()),
+            Section::Skills => div().id("skill settings").child(self.skills.clone()),
             #[cfg(unix)]
             Section::Machines => div().id("machine settings").children(self.machines.clone()),
             Section::Shortcuts => div()

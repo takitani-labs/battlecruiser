@@ -33,7 +33,11 @@ fn models(agent: &str) -> Vec<Model> {
             model("fast", "Grok Build fast", NONE),
         ],
         "Antigravity" => vec![
-            model("neon", "Gemini 4 Neon", Some(&["low", "medium", "high"])),
+            model(
+                "gemini-4-neon",
+                "Gemini 4 Neon",
+                Some(&["low", "medium", "high", "xhigh"]),
+            ),
             model("carbon", "Gemini 4 Carbon", None),
             model("argon", "Gemini 4 Argon", None),
         ],
@@ -200,6 +204,7 @@ pub fn add(world: &mut World, rows: usize) {
             highlights_more: 0,
             suggestion: None,
             opened_by: None,
+            approach: Default::default(),
         };
         world.threads.insert(id, thread);
         let (page, live) = (Page::default(), Live::default());

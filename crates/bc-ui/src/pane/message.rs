@@ -5,8 +5,8 @@ use crate::format;
 use crate::keys::{self, context, in_part};
 use crate::store::{Answered, CallFailed, DraftNews};
 use bc_proto::{
-    Call, Config, Draft as Kept, ErrorCode, MAX_PICTURES, MAX_PICTURES_BYTES, Picture, PictureId,
-    Place, Prompt, Reply, RequestId, State, retag,
+    Approach, Call, Config, Draft as Kept, ErrorCode, MAX_PICTURES, MAX_PICTURES_BYTES, Picture,
+    PictureId, Place, Prompt, Reply, RequestId, State, retag,
 };
 use gpui::{App, Context, Entity, EntityInputHandler as _, Focusable as _, KeyDownEvent, Window};
 use gpui_component::input::{InputState, Rope};
@@ -333,6 +333,7 @@ impl Draft {
         place: Place,
         config: Config,
         worktree: bool,
+        approach: Option<Approach>,
         view: AgentView,
     ) -> Option<Call> {
         if self.text.len() > MAX_TEXT {
@@ -365,6 +366,7 @@ impl Draft {
                 was,
                 prompt,
                 worktree,
+                approach,
             },
             Place::NewIn(project) => Call::Start {
                 request,
@@ -373,6 +375,7 @@ impl Draft {
                 was,
                 prompt,
                 worktree,
+                approach,
             },
         })
     }
@@ -855,6 +858,7 @@ impl Pane {
         }
         let local = self.local.entry(place).or_default();
         let own = local.history.as_ref().and_then(|h| h.own());
+        let approach = local.approach;
         let draft = &mut local.draft;
         let previous = draft.delivery;
         let view = if config.teleport.is_none()
@@ -865,7 +869,7 @@ impl Pane {
         } else {
             AgentView::Native
         };
-        let Some(mut call) = draft.begin(place, config, worktree, view) else {
+        let Some(mut call) = draft.begin(place, config, worktree, approach, view) else {
             return;
         };
         if matches!(place, Place::NewIn(_)) {

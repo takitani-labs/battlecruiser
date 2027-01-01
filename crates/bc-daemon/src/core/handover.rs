@@ -143,7 +143,7 @@ impl Core {
                 self.out.push(Out::Take(was.thread, agent));
             }
             if was.send_after_reload {
-                run.send_waiting(self, None);
+                run.send_waiting(self, None)?;
             }
             self.active.insert(was.thread, run);
         }

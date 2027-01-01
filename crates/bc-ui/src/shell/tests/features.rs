@@ -602,6 +602,8 @@ fn settings_keep_the_accounts_between_sections(cx: &mut TestAppContext) {
     key(cx, "ctrl-,");
     assert_eq!(app.call().1, Call::AgentHint);
     key(cx, "ctrl-,");
+    assert!(cx.debug_bounds("skills").is_some());
+    key(cx, "ctrl-,");
     assert_eq!(app.call().1, Call::LinkSyncSettings);
     key(cx, "ctrl-,");
     focused(cx, context::SHORTCUTS);
@@ -873,7 +875,7 @@ fn a_question_belongs_to_this_press_in_this_section(cx: &mut TestAppContext) {
                     assert_eq!(app.call().1, Call::Translation);
                     key(cx, "ctrl-,");
                     assert_eq!(app.call().1, Call::AgentHint);
-                    key(cx, "ctrl-,");
+                    key(cx, "ctrl-, ctrl-,");
                     assert_eq!(app.call().1, Call::LinkSyncSettings);
                     key(cx, "ctrl-, ctrl-, ctrl-,");
                 }

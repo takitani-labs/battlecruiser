@@ -139,6 +139,7 @@ fn saving_enriching_syncing_and_attaching_links_flows_end_to_end() {
         )
         .into(),
         worktree: false,
+        approach: None,
     }) else {
         panic!();
     };

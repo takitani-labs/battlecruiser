@@ -16,6 +16,7 @@ impl AssetSource for Assets {
             "bc/browser-tabs.svg" => include_bytes!("../assets/icons/browser-tabs.svg"),
             "bc/inbox.svg" => include_bytes!("../assets/icons/inbox.svg"),
             "bc/snooze.svg" => include_bytes!("../assets/icons/snooze.svg"),
+            "bc/yamato.svg" => include_bytes!("../assets/icons/yamato.svg"),
             "bc/trash.svg" => include_bytes!("../assets/icons/trash.svg"),
             "bc/continue.svg" => include_bytes!("../assets/icons/continue.svg"),
             "bc/folder-plus.svg" => include_bytes!("../assets/icons/folder-plus.svg"),

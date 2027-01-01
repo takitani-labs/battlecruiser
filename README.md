@@ -230,6 +230,26 @@ To keep them out of the sidebar and the tabs, open **Settings > Layout** and set
 
 They cannot open more threads. If you chose a permission mode, the new agent must use the same vendor and mode. An agent can answer questions in a thread it opened. Only you can grant approvals if you chose a permission mode for either thread.
 
+## Skills
+
+A skill is a way of working that comes with Battlecruiser. There is one so far, Yamato, and it is off until you turn it on in **Settings > Skills**. The page says what it does, and **What your agent reads** shows the whole text.
+
+With Yamato your agent passes a task through other agents, each in a thread of its own: one writes the spec, one writes the code, and up to two review it. Your agent leads them, checks the findings, sends back what has to be fixed and asks you about decisions that are hard to undo. This uses the quota of every account that takes part.
+
+Begin a message with `/yamato`, or ask for it by its name:
+
+`/yamato add a retry to the importer`
+
+To work like this all the time, choose **In every new thread**. The button beside the model changes it for one thread, from the next message on. Your agent still answers questions itself. The transcript and the prompt history show your message as you wrote it, and the agent gets the instruction along with it.
+
+**Who does it** lists the stages. Each has a model, an effort and an account. With several accounts for a model, **in turns** takes the one whose quota renews first and skips those that are at their limit. Battlecruiser learns how much is left from Native sessions of Claude Code and Codex, which includes the threads that agents open. The other agents do not say it, so their accounts take turns by when they last worked. You can leave out a review by choosing **Nobody**.
+
+You can have several line-ups, such as one with your usual models and one with others. **New line-up** copies the one you look at. `/yamato` uses the first, and the name chooses another:
+
+`/yamato night-shift add a retry to the importer`
+
+Skills need "Agents open threads" in Settings > Features. A thread that an agent opened cannot use them. An agent that was already open in Hybrid when you updated Battlecruiser has to be opened again first.
+
 ## Threads by project
 
 After you first choose accounts, the window shows a picture of each layout option. Both start off. To change them later, press `Ctrl+,` to open Settings and choose Layout. Click anywhere in a row, including its picture, or move with Up and Down and press Enter or Space.
@@ -252,7 +272,7 @@ Data lives in `$XDG_DATA_HOME/battlecruiser`, normally `~/.local/share/battlecru
 
 The daemon keeps each page or selection in `tabs` as Markdown and HTML, readable only by you. The copies stay there even if you delete a mark. If Chrome keeps its data elsewhere, set `BATTLECRUISER_CHROME` to the directory that contains `DevToolsActivePort` before starting the daemon.
 
-The first window asks which accounts to use and whether to suggest projects from their sessions. Both start empty. It also asks whether new threads start in a git worktree, which they do unless you untick it. Press `Ctrl+,` to open Settings at Accounts, where new accounts wait until you choose them. Each further press goes to Features, Layout, Themes, Worktrees, Dictation, Translation, Agents, Shortcuts and back to Accounts, skipping sections for features you turned off. In Features you can turn off what you do not use: each tab of the panel, continuing a session, worktrees, the phone, dictation, Chrome tabs, the question about stopped agents and the notice of new versions. A right-click on the button of one of them does that too. HTML files in the browser have a switch there as well. Nothing is deleted, and what belongs to the conversation stays: subagents and pictures still open from there. With Prompts off, the daemon still keeps unsent prompts and Up still recalls them. Turning off the terminal ends the open shells and asks first. Turning off the phone closes access and stops the notifications, but keeps the paired phones. To let them in again, turn the feature back on and allow access. Turning off Chrome tabs ends the connection to Chrome and keeps the saved pages. Worktrees has the default for new threads. In Dictation you choose the program that writes down what you say.
+The first window asks which accounts to use and whether to suggest projects from their sessions. Both start empty. It also asks whether new threads start in a git worktree, which they do unless you untick it. Press `Ctrl+,` to open Settings at Accounts, where new accounts wait until you choose them. Each further press goes to Features, Layout, Themes, Worktrees, Dictation, Translation, Agents, Skills, Machines, Inbox, Shortcuts and back to Accounts, skipping sections for features you turned off. In Features you can turn off what you do not use: each tab of the panel, continuing a session, worktrees, the phone, dictation, Chrome tabs, the question about stopped agents and the notice of new versions. A right-click on the button of one of them does that too. HTML files in the browser have a switch there as well. Nothing is deleted, and what belongs to the conversation stays: subagents and pictures still open from there. With Prompts off, the daemon still keeps unsent prompts and Up still recalls them. Turning off the terminal ends the open shells and asks first. Turning off the phone closes access and stops the notifications, but keeps the paired phones. To let them in again, turn the feature back on and allow access. Turning off Chrome tabs ends the connection to Chrome and keeps the saved pages. Worktrees has the default for new threads. In Dictation you choose the program that writes down what you say.
 
 Ctrl+W or a right-click in the list closes a thread, which ends its agent and its shell. If something still runs in it, the window asks first. Nothing is deleted: "closed threads" below the list shows them, the filter finds them, and Reopen or a new message brings one back.
 
