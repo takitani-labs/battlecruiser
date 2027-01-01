@@ -39,10 +39,12 @@ pub fn find_program(
                 "AppData/Roaming/npm",
             ];
             let installers = installers.iter().filter_map(under);
-            let folders = path.chain(installers);
+            let mut folders: Vec<PathBuf> = path.chain(installers).collect();
+            // mise has a shim for each program that it ever installed. One without a version set only says so and ends.
+            folders.sort_by_key(|dir| dir.ends_with("mise/shims"));
             let first = first.iter().filter_map(under);
             let names = system::names(name);
-            let all = first.chain(folders.map(|dir| dir.join(name)));
+            let all = first.chain(folders.iter().map(|dir| dir.join(name)));
             // Each of them with what the names of programs end with here.
             let all = all.flat_map(|file| {
                 let own = file.file_name().and_then(OsStr::to_str).map(system::names);
@@ -106,7 +108,8 @@ mod tests {
             set_permissions(at(place), Permissions::from_mode(mode)).unwrap();
         };
         let person = home.path().to_str().unwrap();
-        let path = format!("{person}/none:{person}/bin");
+        // The `PATH` of a desktop session can have the shims, and have them first.
+        let path = format!("{person}/.local/share/mise/shims:{person}/none:{person}/bin");
         let mut env = env(&[("HOME", person), ("PATH", &path), ("BC_AGENT", "")]);
         let find = |env: &Env| find_program("bc-agent", "BC_AGENT", &[".agent/bin/bc-agent"], env);
         let missing = at(".agent/bin/bc-agent").display().to_string();
