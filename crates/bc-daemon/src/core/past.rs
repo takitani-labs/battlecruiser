@@ -18,6 +18,8 @@ pub struct Found {
     pub copies: bool,
     /// Its folder as a project: path and name.
     pub folder: (String, String),
+    /// When the folder is in a worktree: the project in the repository that it belongs to.
+    pub worktree: Option<Box<((String, String), Worktree)>>,
     pub title: String,
     /// The accounts that can go on with it.
     pub homes: Vec<PathBuf>,
@@ -176,7 +178,11 @@ impl Core {
             return Ok(None);
         }
         let cwd = found.folder.0.clone();
-        let project = self.add_project(found.folder)?;
+        let (project, worktree) = match found.worktree.map(|found| *found) {
+            Some((project, worktree)) => (project, Some(worktree)),
+            None => (found.folder, None),
+        };
+        let project = self.add_project(project)?;
         let newest = db::projects(&self.db, Some(project))?.pop();
         let newest = newest.and_then(|p| Some(p.config?.account));
         let account = accounts.iter().find(|a| Some(a.id) == newest);
@@ -195,8 +201,8 @@ impl Core {
         self.db
             .prepare_cached(
                 "INSERT INTO threads
-                 (id,project,cwd,title,account,outcome_state,since,returned,unseen,arriving)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?7,0,1)",
+                 (id,project,cwd,title,account,outcome_state,since,returned,unseen,arriving,worktree)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?7,0,1,?8)",
             )?
             .execute(params![
                 id.0,
@@ -205,7 +211,8 @@ impl Core {
                 title,
                 account.id.0,
                 db::json(&State::Idle)?,
-                self.now
+                self.now,
+                worktree.as_ref().map(db::json).transpose()?
             ])?;
         if custom.is_some() {
             db::set_manual_title(&self.db, id)?;

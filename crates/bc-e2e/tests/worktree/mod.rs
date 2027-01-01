@@ -8,7 +8,7 @@ use std::os::unix::fs::PermissionsExt;
 const TITLE: &str = "Arruma o login, já";
 
 /// As the person has it.
-fn git(home: &Home, at: &str, args: &[&str]) -> String {
+pub fn git(home: &Home, at: &str, args: &[&str]) -> String {
     let mut git = home.program("git".as_ref());
     let out = git.args(args).current_dir(home.path(at)).output().unwrap();
     assert!(out.status.success(), "{args:?}: {}", home.read("log"));

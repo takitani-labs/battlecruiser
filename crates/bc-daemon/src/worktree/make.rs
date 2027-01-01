@@ -352,6 +352,41 @@ pub fn repository(git: &Git, root: &Path) -> Result<PathBuf, String> {
     })
 }
 
+/// The worktree that `folder` is in when somebody else made that, and the folder in the repository that is the same.
+/// `None` in the repository itself, and where that has nothing checked out.
+pub fn found(git: &Git, folder: &Path) -> Result<Option<(PathBuf, Worktree)>, String> {
+    let Some(root) = git.root(folder)? else {
+        return Ok(None);
+    };
+    let repository = repository(git, &root)?;
+    if repository == root || git.root(&repository)?.as_ref() != Some(&repository) {
+        return Ok(None);
+    }
+    let began = match commit(git, &repository, "HEAD")? {
+        Some(there) => git.find(&root, &[&"merge-base", &"HEAD", &there])?,
+        None => None,
+    };
+    let Some(base) = began.or(commit(git, &root, "HEAD")?) else {
+        return Ok(None);
+    };
+    let inside = git.line(folder, &[&"rev-parse", &"--show-prefix"])?;
+    let same: PathBuf = repository.join(inside).components().collect();
+    let same = if same.is_dir() {
+        same
+    } else {
+        repository.clone()
+    };
+    let worktree = Worktree {
+        head: head(git, &root)?,
+        base,
+        base_branch: branch(git, &repository)?,
+        repository: utf8(repository)?,
+        path: utf8(root)?,
+        removed: false,
+    };
+    Ok(Some((same, worktree)))
+}
+
 fn utf8(path: PathBuf) -> Result<String, String> {
     system::whole_text(&path).ok_or_else(|| {
         let path = path.to_string_lossy();

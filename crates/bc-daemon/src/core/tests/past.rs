@@ -15,6 +15,7 @@ fn details(homes: &[&str]) -> Found {
     Found {
         copies: true,
         folder: ("/p".into(), "p".into()),
+        worktree: None,
         title: "Fix the importer".into(),
         homes: homes.iter().map(Into::into).collect(),
     }

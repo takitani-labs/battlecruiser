@@ -6,6 +6,7 @@ use crate::orchestrators::{self, TakenPast};
 use crate::pictures::Pictures;
 use crate::relocate::{self, Clues};
 use crate::system::{free, mounts};
+use crate::worktree::{Git, Worktree, make};
 use crate::{db, folders};
 use bc_engine::{Engine, Event, NewPart, Past, Telling, Told, system::text};
 use bc_proto::{Account, Blocked, CallError, Content, ErrorCode, Session, Sessions};
@@ -341,11 +342,18 @@ fn find(
     };
     let found = Found {
         copies: engine.copies(),
+        worktree: worktree(Path::new(&folder.0)).map(Box::new),
         folder,
         title: past.title,
         homes: past.homes,
     };
     Ok((found, past.bytes, told))
+}
+
+/// A session goes on without it when git does not answer.
+fn worktree(folder: &Path) -> Option<((String, String), Worktree)> {
+    let (project, worktree) = make::found(&Git::new(), folder).ok()??;
+    Some((folders::project(&text(&project)).ok()?, worktree))
 }
 
 fn folder_error(folder: &Path, why: CallError) -> CallError {

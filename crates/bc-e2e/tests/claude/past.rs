@@ -365,3 +365,34 @@ fn a_daemon_that_is_killed_while_it_reads_leaves_no_half_thread() {
     assert_eq!(users(&t).last(), Some(&last.as_str()));
     home.stop(true);
 }
+
+#[test]
+fn a_session_in_a_worktree_goes_on_in_the_project_of_its_repository() {
+    let mut home = accounts("resume_other_account", "resume_other_account");
+    crate::worktree::commit(&home);
+    let path = home.path("project-wt/fix");
+    let add = ["worktree", "add", "--quiet", "-b", "fix"];
+    let add = [&add[..], &[path.to_str().unwrap()]].concat();
+    crate::worktree::git(&home, "project", &add);
+    put(&home, WORK, "project-wt/fix", ID);
+    let mut w = launch(&mut home);
+    let project = w.project(&home);
+    let thread = continues(&mut w, ID);
+    let shell = shell(&mut w);
+    let [row] = &shell.threads[..] else { panic!() };
+    assert_eq!((row.id, row.project), (thread, project));
+    assert_eq!(shell.projects.len(), 1);
+    let worktree = bc_proto::Worktree {
+        branch: Some("fix".into()),
+        base: Some("master".into()),
+        folder: path.display().to_string(),
+        removed: false,
+    };
+    assert_eq!(row.worktree, Some(worktree));
+    // The agent goes on where it was.
+    w.call(message(thread, 1));
+    w.ended();
+    let launch: Value = serde_json::from_str(&home.read(&format!("{WORK}/launch.json"))).unwrap();
+    assert_eq!(launch["cwd"], path.display().to_string());
+    home.stop(true);
+}
