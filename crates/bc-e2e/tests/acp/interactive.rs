@@ -165,6 +165,56 @@ fn session(home: &Home, program: &str) -> (String, Box<dyn FnOnce()>) {
 }
 
 #[test]
+fn hybrid_waits_for_antigravity_to_finish_starting_after_it_enables_paste() {
+    let mut home = home("work");
+    let mut w = terminals(&mut home);
+    let project = w.project(&home);
+    home.write(
+        "terminal antigravity",
+        r#"#!/bin/sh
+set -eu
+printf '%s\n' "$@" > "$HOME/args-agy"
+stty raw -echo min 0 time 5
+printf '\033[?2004hsigning in'
+dd bs=18 count=1 > "$HOME/early" 2>/dev/null
+stty min 1 time 0
+printf 'ready'
+head -c18 > "$HOME/typed"
+while ! test -f "$HOME/writer"; do sleep 0.02; done
+exec 3>>"$HOME/writer"
+exec sleep 60
+"#,
+    );
+    let call = Call::StartInteractive {
+        project,
+        request: RequestId::new_v4(),
+        config: config(3),
+        was: Prompt::default(),
+        prompt: "hello".into(),
+        worktree: false,
+    };
+    assert_eq!(w.call(call), Reply::Thread(T));
+    until(WAIT, || home.path("typed").exists().then_some(()));
+    assert_eq!(home.read("early"), "");
+    until(WAIT, || (home.read("typed").len() == 18).then_some(()));
+    assert_eq!(home.read("typed"), "\x1b[200~hello\x1b[201~\r");
+    let (_, finish) = session(&home, "agy");
+    finish();
+    let t = ended(&mut w, T, 1);
+    assert!(t.live.pending.is_empty());
+    assert!(t.live.interactive.is_some_and(|o| o.recorded));
+    assert_eq!(crate::text(&t), "reply");
+    assert_eq!(
+        w.call(Call::CloseThread {
+            thread: T,
+            stop: false
+        }),
+        Reply::Done
+    );
+    home.stop(true);
+}
+
+#[test]
 fn switching_acp_to_native_preserves_the_terminal_session_for_the_next_prompt() {
     for (account, (_, program, _)) in (1..)
         .zip(AGENTS)

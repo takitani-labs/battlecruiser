@@ -14,6 +14,7 @@ pub enum News {
     Prompt(Option<terminal::PromptKind>),
     Submitted(Client, Prompt),
     FirstFailed(String),
+    FirstUnconfirmed,
     Reconnected(String),
     RecoveredStart,
     CanReturn(Option<AccountId>, oneshot::Sender<Result<(), CallError>>),
@@ -130,6 +131,15 @@ impl Core {
                         r.resolve(c, request, false)?;
                         r.end_unbegun(c)?;
                         r.insert(c, Content::Notice(Notice::Said {warning: true, text}), None)?;
+                    }
+                }
+                News::FirstUnconfirmed => {
+                    if !r.begun && r.turn.is_some()
+                        && owner.is_some_and(|o| o.ready && !o.detached && !o.recorded)
+                        && !r.live.sessions.contains(&r.row.config.account)
+                        && r.mark_unsure(c)?
+                    {
+                        r.end_unbegun(c)?;
                     }
                 }
                 News::Prompt(prompt) => {
@@ -355,6 +365,22 @@ impl Run {
         Ok(())
     }
 
+    fn mark_unsure(&mut self, c: &Core) -> Sql<bool> {
+        let Some(p) = self
+            .live
+            .pending
+            .iter_mut()
+            .find(|p| p.state == PendingState::Waiting)
+        else {
+            return Ok(false);
+        };
+        p.state = PendingState::Unsure;
+        c.db.prepare_cached("UPDATE pending SET state=? WHERE request=?")?
+            .execute(params![db::json(&p.state)?, p.request.as_bytes()])?;
+        self.changed();
+        Ok(true)
+    }
+
     fn record(&mut self, c: &mut Core, event: Event) -> Sql<()> {
         if let Event::Item {
             content: Content::User(prompt),
@@ -371,6 +397,12 @@ impl Run {
             }
             let first = self
                 .waiting()
+                .chain(
+                    self.live
+                        .pending
+                        .iter()
+                        .filter(|p| p.state == PendingState::Unsure),
+                )
                 .find(|p| {
                     p.prompt.text.trim() == prompt.text.trim()
                         && p.prompt.pictures == prompt.pictures
@@ -384,17 +416,7 @@ impl Run {
         // A CLI may rewrite the prompt or handle a slash command without echoing it.
         // Never deliver an unmatched first message again when the next turn starts.
         if matches!(event, Event::TurnEnded(_)) && !std::mem::take(&mut self.terminal_followups) {
-            let pending = self
-                .live
-                .pending
-                .iter_mut()
-                .find(|p| p.state == PendingState::Waiting);
-            if let Some(p) = pending {
-                p.state = PendingState::Unsure;
-                c.db.prepare_cached("UPDATE pending SET state=? WHERE request=?")?
-                    .execute(params![db::json(&p.state)?, p.request.as_bytes()])?;
-                self.changed();
-            }
+            self.mark_unsure(c)?;
         }
         let event = match event {
             Event::TurnEnded(outcome) => Event::TurnEnded(cut(c, outcome)),

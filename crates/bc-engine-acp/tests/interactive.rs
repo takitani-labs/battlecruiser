@@ -666,9 +666,13 @@ fn antigravity_can_retry_an_unclaimed_start_on_the_same_process_after_reload() {
     put(&lock, "");
     let _open = hold(&history);
     let (_, mut journal) = interactive("antigravity", spec).unwrap();
+    assert!(journal.starting_antigravity());
+    assert!(!journal.empty_antigravity_start(pid()));
     assert!(!journal.retry_antigravity_start(pid()));
     assert!(poll(&mut journal, false).is_empty());
     let mut taken = reload(&journal);
+    assert!(!taken.empty_antigravity_start(pid() + 1));
+    assert!(taken.empty_antigravity_start(pid()));
     assert!(!taken.retry_antigravity_start(pid() + 1));
     assert!(taken.retry_antigravity_start(pid()));
     // An older reader could have selected a database from the history scan.
@@ -676,10 +680,13 @@ fn antigravity_can_retry_an_unclaimed_start_on_the_same_process_after_reload() {
     saved["id"] = json!(OTHER);
     saved["started"] = json!(i64::MAX);
     let mut old: Journal = serde_json::from_value(saved).unwrap();
+    assert!(!old.empty_antigravity_start(pid()));
     assert!(old.retry_antigravity_start(pid()));
     let _holder = hold(&lock);
+    assert!(!taken.empty_antigravity_start(pid()));
     assert!(!taken.retry_antigravity_start(pid()));
     assert!(poll(&mut old, false).is_empty());
+    assert!(!old.starting_antigravity());
     assert_eq!(serde_json::to_value(&old).unwrap()["id"], ID);
 }
 

@@ -77,6 +77,40 @@ fn pending_states_keep_their_pictures_and_enter_still_takes_them_back(cx: &mut T
 }
 
 #[gpui::test]
+fn hybrid_offers_take_back_only_after_the_first_paste_is_unconfirmed(cx: &mut TestAppContext) {
+    let mut t = data("");
+    let request = RequestId::from_u128(12);
+    t.live.interactive = Some(bc_proto::Interactive {
+        instance: RequestId::new_v4(),
+        ready: true,
+        detached: false,
+        recorded: false,
+        prompt: None,
+    });
+    t.live.pending.push(Pending {
+        request,
+        prompt: message("check this", &[1]),
+        state: PendingState::Waiting,
+    });
+    let (f, cx) = setup(cx, t.clone());
+    assert!(cx.debug_bounds("take-back").is_none());
+    t.live.pending[0].state = PendingState::Unsure;
+    f.push(
+        ServerMsg::Change(Change {
+            thread: THREAD,
+            items: vec![],
+            turns: vec![],
+            removed: vec![],
+            live: Some(t.live),
+        }),
+        cx,
+    );
+    let b = cx.debug_bounds("take-back").unwrap();
+    cx.simulate_click(b.center(), Modifiers::none());
+    assert_eq!(f.events.try_recv().unwrap(), request.to_string());
+}
+
+#[gpui::test]
 fn a_selection_skips_picture_only_rows_and_a_copy_gets_every_folded_line(cx: &mut TestAppContext) {
     let mut t = data("");
     let long = "words\n".repeat(14);

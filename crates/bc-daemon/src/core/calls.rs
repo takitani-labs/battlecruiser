@@ -232,7 +232,7 @@ impl Core {
                     Call::TakeBack { request, .. }
                         if r.live.interactive.is_some()
                             && !r.live.pending.iter().any(|p| {
-                                p.request == request && p.state == PendingState::NotSent
+                                p.request == request && p.state != PendingState::Waiting
                             }) =>
                     {
                         result = Some(Err(interactive::occupied()));

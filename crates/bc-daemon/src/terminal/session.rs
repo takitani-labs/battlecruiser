@@ -27,6 +27,7 @@ pub const PACE: Duration = Duration::from_millis(8);
 /// Whoever starts a program or ends it causes output or input at that moment. A program that ends sooner than this is
 /// not worth a word.
 const LOOK: Duration = Duration::from_millis(300);
+const FIRST_TIMEOUT: Duration = Duration::from_secs(15);
 const READ: usize = 64 * 1024;
 /// A program that leaves this much unread gets no more.
 const MAX_UNREAD: usize = 1024 * 1024;
@@ -200,6 +201,30 @@ impl InputState {
 }
 
 impl Follow {
+    fn starting_antigravity(&self) -> bool {
+        self.fresh
+            && matches!(&self.journal, Journal::Acp(journal) if journal.starting_antigravity())
+    }
+
+    fn unconfirmed_first(&mut self, pid: i32) -> bool {
+        if !self.fresh
+            || self.detached
+            || self.switching
+            || self.behind
+            || !self.hybrid_prompt
+            || self.first.is_some()
+            || self.keys.submitted > 1
+            || !matches!(&self.journal, Journal::Acp(journal) if journal.empty_antigravity_start(pid))
+        {
+            return false;
+        }
+        // Keep the picture mapping for a late record, but allow a manual retry.
+        self.keys.submitted = 0;
+        self.keys.uncertain = true;
+        self.hybrid_prompt = false;
+        true
+    }
+
     fn prompt(&self) -> Option<PromptKind> {
         match &self.journal {
             Journal::Codex(journal) => journal.prompt(),
@@ -219,8 +244,7 @@ impl Follow {
         if self.detached
             || self.switching
             || self.keys.draft
-            || self.attached.is_some()
-            || !prompt.pictures.is_empty() && self.keys.submitted != 0
+            || (self.attached.is_some() || !prompt.pictures.is_empty()) && self.keys.submitted != 0
         {
             return Err(busy(
                 "Check the prompt in Terminal before sending a message.",
@@ -241,6 +265,7 @@ impl Follow {
             ));
         }
         let mut bytes = if prompt.pictures.is_empty() {
+            self.attached = None;
             let paste = KeyInput::Paste(prompt.text);
             self.keys.typed(&paste);
             keys::bytes(paste, mode)
@@ -700,7 +725,15 @@ impl Session {
         let wire = Wire::new(&self.pty, shell)?;
         let mut buf = vec![0; READ];
         let mut poll = Instant::now() + LOOK;
-        let first_deadline = Instant::now() + Duration::from_secs(15);
+        let first_deadline = Instant::now() + FIRST_TIMEOUT;
+        let mut paste_since = None;
+        let mut quiet_since = Instant::now();
+        // A previous daemon may have written the first paste before handing us the PTY.
+        let mut confirm_by = self
+            .agent
+            .as_deref()
+            .filter(|a| a.hybrid_prompt && a.starting_antigravity())
+            .map(|_| first_deadline);
         let mut prompt = self.agent.as_deref().and_then(Follow::prompt);
         while !self.ended {
             if let Some(departure) = self.returning.take() {
@@ -753,12 +786,22 @@ impl Session {
             if let Some(agent) = &mut self.agent
                 && agent.first.is_some()
             {
-                let ready =
+                let now = Instant::now();
+                let mut ready =
                     prompt.is_none() && self.emulator.mode().contains(TermMode::BRACKETED_PASTE);
+                // Antigravity enables paste before sign-in and can discard input while loading history.
+                if !ready {
+                    paste_since = None;
+                } else if agent.starting_antigravity() {
+                    ready = now.duration_since(*paste_since.get_or_insert(now))
+                        >= Duration::from_secs(3)
+                        && now.duration_since(quiet_since) >= Duration::from_millis(500);
+                }
                 let interrupted = self.used || agent.detached || agent.switching;
-                if (ready || interrupted || Instant::now() >= first_deadline)
+                if (ready || interrupted || now >= first_deadline)
                     && let Some(prompt) = agent.first.take()
                 {
+                    paste_since = None;
                     let result = if !ready || interrupted {
                         Err(busy(
                             "The first message was not sent. Check the agent terminal before trying again.",
@@ -768,6 +811,9 @@ impl Session {
                     };
                     match result {
                         Ok(bytes) => {
+                            if agent.starting_antigravity() {
+                                confirm_by = Some(now + FIRST_TIMEOUT);
+                            }
                             self.used = true;
                             self.input.extend(bytes);
                         }
@@ -787,6 +833,18 @@ impl Session {
                 && poll <= Instant::now()
             {
                 follow.read(terminals, id, shell.process.id(), false).await;
+                if let Some(deadline) = confirm_by {
+                    if !follow.starting_antigravity() || follow.detached {
+                        confirm_by = None;
+                    } else if Instant::now() >= deadline && self.input.is_empty() {
+                        confirm_by = None;
+                        if follow.unconfirmed_first(shell.process.id()) {
+                            let event =
+                                Input::Interactive(id, follow.instance, News::FirstUnconfirmed);
+                            let _ = hub.send(event.into()).await;
+                        }
+                    }
+                }
                 poll = Instant::now() + LOOK;
             }
             if self.look.is_some_and(|at| at <= Instant::now()) {
@@ -820,7 +878,12 @@ impl Session {
                         let _ = tokio::time::timeout(shell::GRACE, shell.process.wait()).await;
                         self.ended = true;
                     }
-                    n => self.show(&buf[..n?]),
+                    n => {
+                        self.show(&buf[..n?]);
+                        if paste_since.is_some() {
+                            quiet_since = Instant::now();
+                        }
+                    }
                 },
                 _ = tokio::time::sleep_until(wake.unwrap_or_else(Instant::now).into()), if wake.is_some() => {
                     if self.emulator.held_until().is_some_and(|until| until <= Instant::now()) {

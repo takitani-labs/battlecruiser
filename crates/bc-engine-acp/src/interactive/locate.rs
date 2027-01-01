@@ -307,19 +307,28 @@ impl Journal {
         self.id.as_deref()
     }
 
+    pub fn starting_antigravity(&self) -> bool {
+        matches!(self.agent.store, Store::Antigravity) && self.id.is_none()
+    }
+
+    fn unclaimed(&self, pid: i32) -> bool {
+        matches!(self.agent.store, Store::Antigravity)
+            && !self.identified
+            && self.source.is_none()
+            && self.launcher.is_some_and(|(launcher, started)| {
+                launcher == pid && system::started(pid) == Some(started)
+            })
+            && matches!(self.owned(pid, None, &mut None), Ok(None))
+    }
+
+    pub fn empty_antigravity_start(&self, pid: i32) -> bool {
+        self.id.is_none() && self.owner.is_none() && self.unclaimed(pid)
+    }
+
     /// A previous build could detach a new terminal while it was listing history.
     /// The caller must also check that the terminal has received no input.
     pub fn retry_antigravity_start(&mut self, pid: i32) -> bool {
-        let Some((launcher, started)) = self.launcher else {
-            return false;
-        };
-        if !matches!(self.agent.store, Store::Antigravity)
-            || self.identified
-            || self.source.is_some()
-            || launcher != pid
-            || system::started(pid) != Some(started)
-            || !matches!(self.owned(pid, None, &mut None), Ok(None))
-        {
+        if !self.unclaimed(pid) {
             return false;
         }
         // The old reader could have picked one historical database before failing.

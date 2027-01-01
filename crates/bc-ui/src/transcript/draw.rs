@@ -430,11 +430,20 @@ impl Draw<'_, '_> {
                         .items_start()
                         .gap(px(12.))
                         .read12()
-                        .child(label)
-                        .when(!interactive || state == PendingState::NotSent, |d| {
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .child(label)
+                                .when(interactive && state == PendingState::Unsure, |d| {
+                                    d.child("Check Terminal first.")
+                                }),
+                        )
+                        .when(!interactive || state != PendingState::Waiting, |d| {
                             d.child(
                                 div()
                                     .id("take-back")
+                                    .debug_selector(|| "take-back".into())
                                     .text_color(p.text)
                                     .underline()
                                     .hover(|s| s.text_color(p.text_2))

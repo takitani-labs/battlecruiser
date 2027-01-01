@@ -255,12 +255,13 @@ impl Run {
     }
 
     pub(super) fn resolve(&mut self, c: &mut Core, request: RequestId, read: bool) -> Sql<()> {
-        let Some(p) = self
-            .live
-            .pending
-            .iter_mut()
-            .find(|p| p.request == request && p.state == PendingState::Waiting)
-        else {
+        let Some(p) = self.live.pending.iter_mut().find(|p| {
+            p.request == request
+                && (p.state == PendingState::Waiting
+                    || read
+                        && self.process == Process::Interactive
+                        && p.state == PendingState::Unsure)
+        }) else {
             return Ok(());
         };
         let mut back = self.back.remove(&request).unwrap_or_default();

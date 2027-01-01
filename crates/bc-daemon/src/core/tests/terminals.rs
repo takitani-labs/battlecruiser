@@ -160,6 +160,58 @@ fn finishing_without_a_matching_record_never_retries_the_first_message() {
 }
 
 #[test]
+fn an_unconfirmed_antigravity_paste_keeps_the_picture_until_take_back_or_a_late_record() {
+    for recorded in [false, true] {
+        let mut c = with_engine("antigravity");
+        c.ok(first_in_terminal());
+        let instance = c.active[&T].live.interactive.unwrap().instance;
+        let news = |event| Input::Interactive(T, instance, event);
+        c.apply(news(News::Ready));
+        let prompt = c.current().live.pending[0].prompt.clone();
+        c.make_way("/next".into());
+        c.apply(news(News::Left));
+        let kept = c.kept().unwrap().1;
+        let mut c = Core::take_over(c.db, "/next".into(), c.now, kept).unwrap();
+        c.apply(Input::Hello(1, PROTO));
+        let out = c.apply(news(News::FirstUnconfirmed));
+        assert!(
+            !out.iter()
+                .any(|o| matches!(o, Out::Interact(..) | Out::Start(..) | Out::Control(..)))
+        );
+        let live = c.current().live;
+        assert_eq!(live.pending[0].state, PendingState::Unsure);
+        assert_eq!(live.pending[0].prompt, prompt);
+        assert_eq!(live.activity, Activity::Resting);
+        assert_eq!(live.interactive.unwrap().instance, instance);
+        if recorded {
+            let item = Event::Item {
+                key: Key(1),
+                parent: None,
+                status: Status::Done,
+                content: Content::User(prompt.clone()),
+                parts: None,
+            };
+            c.apply(news(News::Records(vec![begin(), item, end()])));
+            assert_eq!(
+                c.current()
+                    .page
+                    .items
+                    .iter()
+                    .filter(|i| matches!(&i.content, Content::User(p) if p == &prompt))
+                    .count(),
+                1
+            );
+        } else {
+            c.ok(Call::TakeBack {
+                thread: T,
+                request: req(1),
+            });
+        }
+        assert!(c.current().live.pending.is_empty());
+    }
+}
+
+#[test]
 fn a_failed_first_paste_can_be_taken_back_without_leaving_hybrid() {
     let mut c = claude();
     c.ok(first_in_terminal());
