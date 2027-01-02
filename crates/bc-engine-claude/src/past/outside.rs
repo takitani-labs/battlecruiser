@@ -12,6 +12,10 @@ pub(crate) struct Transcript {
 }
 
 impl Transcript {
+    pub(crate) fn question(&self) -> Option<bc_engine::Key> {
+        self.replay.question()
+    }
+
     pub fn new(paths: Paths) -> Self {
         Self {
             replay: Replay::new(paths),

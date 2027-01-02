@@ -41,6 +41,10 @@ enum Last {
 }
 
 impl Replay {
+    pub fn question(&self) -> Option<Key> {
+        self.wire.calls.question()
+    }
+
     pub fn new(paths: Paths) -> Self {
         // Where the session wrote what its commands printed, if that is still where this program would write it.
         let mut tasks = Tasks::new(&vec![]);

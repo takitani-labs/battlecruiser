@@ -549,6 +549,52 @@ fn hybrid_call(ui: &Ui<'_>) -> (u64, Call) {
 }
 
 #[gpui::test]
+fn hybrid_inserts_the_codex_skill_name_before_sending_to_the_same_terminal(
+    cx: &mut TestAppContext,
+) {
+    let mut data = shell();
+    data.accounts[0].engine = "codex".into();
+    let mut ui = Ui::new(cx, data);
+    ui.update(|p, _, _| p.default_view = AgentView::Hybrid);
+    ui.show(Showing::Thread(ONE));
+    let live = terminal_live();
+    let instance = live.interactive.unwrap().instance;
+    ui.opened(bc_proto::Transcript {
+        live,
+        ..Default::default()
+    });
+    ui.draft("");
+    ui.cx.simulate_input("/check");
+    let (id, call) = hybrid_call(&ui);
+    assert!(matches!(
+        call,
+        Call::Commands {
+            account: AccountId(1),
+            ..
+        }
+    ));
+    ui.reply(
+        id,
+        Ok(Reply::Commands(vec![bc_proto::SlashCommand {
+            name: "$check".into(),
+            description: "Read the diff".into(),
+            aliases: vec![],
+        }])),
+    );
+    ui.keys("enter");
+    assert_eq!(ui.text(), "$check ");
+    ui.cx.simulate_input("now");
+    ui.keys("enter");
+    assert_eq!(
+        hybrid_call(&ui).1,
+        Call::AgentTerminal {
+            instance,
+            call: Pty::Submit("$check now".into()),
+        }
+    );
+}
+
+#[gpui::test]
 fn hybrid_waits_for_pictures_and_keeps_them_until_the_terminal_accepts(cx: &mut TestAppContext) {
     use crate::previews::tests::photo;
     let mut ui = Ui::open(cx, Default::default());

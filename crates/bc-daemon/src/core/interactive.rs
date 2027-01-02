@@ -15,6 +15,7 @@ pub enum News {
     Submitted(Client, Prompt),
     FirstFailed(String),
     FirstUnconfirmed,
+    CheckQueue(oneshot::Sender<u32>),
     Reconnect(String, oneshot::Sender<()>),
     RecoveredStart,
     CanReturn(Option<AccountId>, oneshot::Sender<Result<(), CallError>>),
@@ -141,6 +142,14 @@ impl Core {
                     {
                         r.end_unbegun(c)?;
                     }
+                }
+                News::CheckQueue(reply) => {
+                    let count = if owner.is_some_and(|o| o.recorded && !o.detached) {
+                        r.check_queue(c)?
+                    } else {
+                        0
+                    };
+                    let _ = reply.send(count);
                 }
                 News::Prompt(prompt) => {
                     if let Some(owner) = &mut r.live.interactive {
@@ -383,6 +392,40 @@ impl Run {
             .execute(params![db::json(&p.state)?, p.request.as_bytes()])?;
         self.changed();
         Ok(true)
+    }
+
+    // A queued message can disappear in the CLI or become an answer to a dialog.
+    // Keep it recoverable and still accept a late echo. Never repeat the paste.
+    fn check_queue(&mut self, c: &mut Core) -> Sql<u32> {
+        if self.waiting().next().is_none() {
+            return Ok(0);
+        }
+        let requests =
+            c.db.prepare_cached(
+                "UPDATE pending SET state=?1 WHERE thread=?2 AND state=?3
+             AND (?4 IS NULL OR at < ?4) RETURNING request",
+            )?
+            .query_map(
+                params![
+                    db::json(&PendingState::Unsure)?,
+                    self.row.id.0,
+                    db::json(&PendingState::Waiting)?,
+                    self.turn.as_ref().map(|turn| turn.at),
+                ],
+                |row| Ok(RequestId::from_bytes(row.get(0)?)),
+            )?
+            .collect::<Sql<HashSet<_>>>()?;
+        if !requests.is_empty() {
+            for p in &mut self.live.pending {
+                if requests.contains(&p.request) {
+                    p.state = PendingState::Unsure;
+                }
+            }
+            self.changed();
+            // Older daemons opened a turn for the queue even when the CLI stayed idle.
+            self.end_unbegun(c)?;
+        }
+        Ok(requests.len() as u32)
     }
 
     fn record(&mut self, c: &mut Core, event: Event) -> Sql<()> {

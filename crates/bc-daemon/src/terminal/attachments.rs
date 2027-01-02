@@ -92,7 +92,12 @@ impl Attached {
         echo.push_str(text);
         let paste = &echo[start..];
         if !paste.is_empty() {
-            input.extend(keys::paste(paste, bracketed).as_bytes());
+            if codex && start > 0 {
+                // If Codex keeps a path as text, it must not run into the next word.
+                input.extend(keys::paste(&format!(" {paste}"), bracketed).as_bytes());
+            } else {
+                input.extend(keys::paste(paste, bracketed).as_bytes());
+            }
         }
         Ok((Self { echo, prompt }, input))
     }
@@ -104,10 +109,31 @@ impl Attached {
             ..
         } = event
             && let Some(sent) = pending.take()
-            && prompt.text.trim() == sent.echo.trim()
+            && sent.matches(&prompt.text)
         {
             *prompt = sent.prompt;
         }
+    }
+
+    fn matches(&self, text: &str) -> bool {
+        if text.trim() == self.echo.trim() {
+            return true;
+        }
+        if self.prompt.pictures.is_empty() {
+            return false;
+        }
+        let mut tags = String::new();
+        for i in 0..self.prompt.pictures.len() {
+            tags.push_str(&tag(i));
+            tags.push(' ');
+        }
+        let Some(rest) = self.echo.strip_prefix(&tags) else {
+            return false;
+        };
+        text.trim_start()
+            .strip_prefix(&tags)
+            .and_then(|after| after.strip_prefix(' '))
+            .is_some_and(|after| after.trim_end() == rest.trim_end())
     }
 }
 
@@ -146,12 +172,16 @@ mod tests {
         assert_eq!(
             input,
             format!(
-                "\x1b[200~\"{}\"\x1b[201~\x1b[200~\"{}\"\x1b[201~\x1b[200~compare\x1b[201~",
+                "\x1b[200~\"{}\"\x1b[201~\x1b[200~\"{}\"\x1b[201~\x1b[200~ compare\x1b[201~",
                 png.display(),
                 jpg.display()
             )
             .as_bytes()
         );
+        assert!(sent.matches("[Image #1] [Image #2]  compare"));
+        assert!(!sent.matches("[Image #1] [Image #2]  changed"));
+        assert!(!sent.matches("[Image #1] compare"));
+        assert!(!sent.matches("[Image #2] [Image #1] compare"));
         let mut pending =
             serde_json::from_value(serde_json::to_value(Some(sent)).unwrap()).unwrap();
         let mut event = user(&prompt.text);

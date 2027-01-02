@@ -6,7 +6,7 @@ use crate::keys;
 use crate::theme::{CONTROL, GUTTER, Themed as _, Type as _};
 use crate::widgets::{Look, action, button, icon, keycap, keycap_on_primary};
 use bc_proto::RequestId;
-use bc_proto::terminal::{Key, Row};
+use bc_proto::terminal::{Key, PromptKind, Row};
 use gpui::{
     App, Context, Div, ElementInputHandler, FontStyle, FontWeight, HighlightStyle,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
@@ -93,6 +93,10 @@ fn line(row: &Row, cx: &App) -> Option<(Div, bool)> {
 }
 
 impl Terminal {
+    fn asking(&self) -> bool {
+        self.inline == Some(PromptKind::Question)
+    }
+
     pub(super) fn reset_dialog(&mut self) {
         self.dialog_selection = None;
         self.dialog_scroll = Default::default();
@@ -112,7 +116,7 @@ impl Terminal {
         let Some(dialog) = self.dialog() else {
             return false;
         };
-        if !keys::held(cx) || matches!(key, Key::Up | Key::Down) {
+        if !keys::held(cx) || matches!(key, Key::Up | Key::Down | Key::Left | Key::Right) {
             self.tell_key(Call::DialogKey { dialog, key }, cx);
         }
         true
@@ -139,9 +143,11 @@ impl Terminal {
         let mut selected = None;
         let mut index = 0;
         let rows = &self.screen.rows;
-        for row in surface(rows).unwrap_or(rows) {
+        let panel = surface(rows);
+        for row in panel.unwrap_or(rows) {
             if let Some((line, highlighted)) = line(row, cx) {
-                if highlighted {
+                // In Claude the highlight is a tab above the options.
+                if highlighted && panel.is_some() {
                     selected = Some(index);
                 }
                 body = body.child(line.mt(px(gap)));
@@ -150,6 +156,12 @@ impl Terminal {
             } else if index > 0 {
                 gap = 10.;
             }
+        }
+        if self.asking()
+            && panel.is_none()
+            && -self.dialog_scroll.offset().y >= self.dialog_scroll.max_offset().y
+        {
+            self.dialog_scroll.scroll_to_bottom();
         }
         if selected != self.dialog_selection {
             self.dialog_selection = selected;
@@ -220,6 +232,18 @@ impl Terminal {
             .p(px(8.))
             .child(arrow("previous option", "icons/chevron-up.svg", Key::Up))
             .child(arrow("next option", "icons/chevron-down.svg", Key::Down))
+            .when(self.asking(), |d| {
+                d.child(arrow(
+                    "previous question",
+                    "icons/chevron-left.svg",
+                    Key::Left,
+                ))
+                .child(arrow(
+                    "next question",
+                    "icons/chevron-right.svg",
+                    Key::Right,
+                ))
+            })
             .child(
                 button("cancel request", "Cancel", Look::Ghost, cx)
                     .ml_auto()
@@ -228,10 +252,15 @@ impl Terminal {
                     .on_click(press(Key::Escape)),
             )
             .child(
-                button("submit request", "Submit", Look::Primary, cx)
-                    .debug_selector(|| "submit request".into())
-                    .child(keycap_on_primary("Enter", active, cx))
-                    .on_click(press(Key::Enter)),
+                button(
+                    "submit request",
+                    if self.asking() { "Select" } else { "Submit" },
+                    Look::Primary,
+                    cx,
+                )
+                .debug_selector(|| "submit request".into())
+                .child(keycap_on_primary("Enter", active, cx))
+                .on_click(press(Key::Enter)),
             )
     }
 }

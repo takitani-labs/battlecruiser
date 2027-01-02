@@ -762,7 +762,14 @@ impl Render for Pane {
                                     .child(rail),
                             )
                             .when(!owner.detached && owner.prompt.is_some(), |d| {
-                                let height = crate::theme::code_line() * 12. + LOW + 72.;
+                                let lines = if owner.prompt
+                                    == Some(bc_proto::terminal::PromptKind::Question)
+                                {
+                                    16.
+                                } else {
+                                    12.
+                                };
+                                let height = crate::theme::code_line() * lines + LOW + 72.;
                                 d.child(
                                     div()
                                         .w_full()

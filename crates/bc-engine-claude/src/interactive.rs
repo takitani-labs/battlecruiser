@@ -172,6 +172,11 @@ impl Journal {
         !self.partial.is_empty()
     }
 
+    /// The live CLI owns the answers. Its journal identifies the question across reloads.
+    pub fn question(&self) -> Option<bc_engine::Key> {
+        self.reader.question()
+    }
+
     fn open(&mut self, last: bool) -> io::Result<Option<File>> {
         let error = match system::regular(&self.path) {
             Ok(file) => return Ok(Some(file)),

@@ -1004,6 +1004,73 @@ exec sleep 60
 }
 
 #[test]
+fn hybrid_shows_a_live_claude_question_across_reload_and_rejects_stale_answers() {
+    use bc_proto::terminal::{Key, PromptKind};
+    let script = r#"#!/bin/sh
+set -eu
+while [ "$1" != --session-id ]; do shift; done
+dir="$CLAUDE_CONFIG_DIR/projects/$(printf %s "$PWD" | tr -c 'a-zA-Z0-9' '-')"
+mkdir -p "$dir"
+file="$dir/$2.jsonl"
+stty raw -echo
+printf 'Ask  Color  Shape  Submit'
+echo '{"type":"user","message":{"content":"choose"}}' >> "$file"
+echo '{"type":"assistant","message":{"id":"ask","content":[{"type":"tool_use","id":"q","name":"AskUserQuestion","input":{"questions":[{"header":"Color","question":"Which color?","options":[{"label":"Red"},{"label":"Blue"}]},{"header":"Shape","question":"Which shape?","options":[{"label":"Square"},{"label":"Circle"}]}]}}],"stop_reason":"tool_use"}}' >> "$file"
+head -c7 > "$HOME/answer"
+echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q","content":"Answered"}]}}' >> "$file"
+echo '{"type":"assistant","message":{"id":"reply","content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"}}' >> "$file"
+echo '{"type":"system","subtype":"turn_duration"}' >> "$file"
+exec sleep 60
+"#;
+    let (mut home, mut w) = setup(script, false);
+    let mut t = w.open(T);
+    let asking = |t: &Transcript| {
+        t.live
+            .interactive
+            .is_some_and(|o| o.prompt == Some(PromptKind::Question))
+    };
+    w.fold(&mut t, asking);
+    assert!(t.live.asks.is_empty());
+    let instance = t.live.interactive.unwrap().instance;
+    let terminal = |call| Call::AgentTerminal { instance, call };
+    let show = |w: &mut Window| {
+        let Reply::Terminal(screen) = w.call(terminal(Pty::Show(SIZE))) else {
+            panic!()
+        };
+        screen.frame.dialog.unwrap()
+    };
+    let old = show(&mut w);
+    let daemon = Path::new(DAEMON);
+    let mut w = home.hand_over(daemon, daemon);
+    let mut t = w.open(T);
+    assert!(asking(&t));
+    let dialog = show(&mut w);
+    let answer = |dialog, key| terminal(Pty::DialogKey { dialog, key });
+    assert_eq!(
+        w.result(answer(old, Key::Enter)).unwrap_err().code,
+        ErrorCode::Gone
+    );
+    assert_eq!(
+        w.result(terminal(Pty::Submit("draft".into())))
+            .unwrap_err()
+            .code,
+        ErrorCode::Busy
+    );
+    for key in [Key::Right, Key::Down, Key::Enter] {
+        assert_eq!(w.call(answer(dialog, key)), Reply::Done);
+    }
+    w.fold(&mut t, |t| !asking(t) && t.page.turns[0].end.is_some());
+    assert_eq!(home.read("answer"), "\x1b[C\x1b[B\r");
+    assert_eq!(
+        w.result(answer(dialog, Key::Enter)).unwrap_err().code,
+        ErrorCode::Gone
+    );
+    assert_eq!(users(&t), ["choose"]);
+    assert_eq!(w.call(Call::ReturnToNative { instance }), Reply::Done);
+    home.stop(true);
+}
+
+#[test]
 fn hybrid_sends_one_prompt_with_the_original_pictures_and_restores_their_tags() {
     use crate::pictures::PNG;
     let script = r#"#!/bin/sh

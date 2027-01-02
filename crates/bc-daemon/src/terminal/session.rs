@@ -124,6 +124,10 @@ pub(super) struct Follow {
     opens: bool,
     #[serde(skip)]
     behind: bool,
+    #[serde(skip)]
+    check_queue: Option<Instant>,
+    #[serde(skip)]
+    question: Option<bc_engine::Key>,
 }
 
 // A key can reach the process well before the first record of its turn.
@@ -236,10 +240,16 @@ impl Follow {
         true
     }
 
+    fn refresh_question(&mut self) {
+        if let Journal::Claude(journal) = &self.journal {
+            self.question = journal.question();
+        }
+    }
+
     fn prompt(&self) -> Option<PromptKind> {
         match &self.journal {
             Journal::Codex(journal) => journal.prompt(),
-            _ => None,
+            _ => self.question.map(|_| PromptKind::Question),
         }
     }
 
@@ -388,6 +398,9 @@ impl Follow {
             let result = catch_unwind(AssertUnwindSafe(|| {
                 self.journal.drain(pid, finish, |batch| events.push(batch))
             }));
+            if !events.is_empty() {
+                self.refresh_question();
+            }
             for mut batch in events {
                 changed = true;
                 self.fresh = false;
@@ -398,6 +411,9 @@ impl Follow {
                     Attached::restore_words(&mut self.told, event);
                     self.keys.recorded(event);
                     if let Event::TurnEnded(outcome) = event {
+                        if self.hybrid_prompt || self.keys.submitted != 0 {
+                            self.check_queue = Some(Instant::now() + FIRST_TIMEOUT);
+                        }
                         suggest = std::mem::take(&mut self.hybrid_prompt)
                             && matches!(outcome, bc_proto::Outcome::Completed);
                     }
@@ -419,6 +435,7 @@ impl Follow {
                         log!("Transcript paused in thread {} ({:?})", id.0, error.kind());
                     }
                     self.detached = true;
+                    self.question = None;
                     if !last && let Some(news) = self.session_change(terminals, pid) {
                         let _ = send(news).await;
                     }
@@ -635,6 +652,8 @@ pub fn run(
                         told: vec![],
                         opens,
                         behind: false,
+                        check_queue: None,
+                        question: None,
                     };
                     Ok((
                         shell,
@@ -645,6 +664,13 @@ pub fn run(
                     ))
                 }
                 Begin::Taken(mut left) => {
+                    if let Some(agent) = &mut left.agent
+                        && !agent.fresh
+                        && !agent.detached
+                    {
+                        agent.refresh_question();
+                        agent.check_queue = Some(Instant::now() + FIRST_TIMEOUT);
+                    }
                     if !left.used
                         && let Some(agent) = &mut left.agent
                     {
@@ -805,6 +831,7 @@ impl Session {
             .filter(|a| a.hybrid_prompt && a.starting_antigravity())
             .map(|_| first_deadline);
         let mut prompt = self.agent.as_deref().and_then(Follow::prompt);
+        let mut question = None;
         while !self.ended {
             if let Some(departure) = self.returning.take() {
                 let (client, restart) = match &departure {
@@ -861,9 +888,12 @@ impl Session {
                     && !agent.retrying_read()
                     && self.emulator.mode().contains(TermMode::BRACKETED_PASTE);
                 // Antigravity enables paste before sign-in and can discard input while loading history.
+                // Codex can accept plain text before its image handler is ready.
+                let pictures = matches!(agent.journal, Journal::Codex(_))
+                    && agent.first.as_ref().is_some_and(|p| !p.pictures.is_empty());
                 if !ready {
                     paste_since = None;
-                } else if agent.starting_antigravity() {
+                } else if agent.starting_antigravity() || pictures {
                     ready = now.duration_since(*paste_since.get_or_insert(now))
                         >= Duration::from_secs(3)
                         && now.duration_since(quiet_since) >= Duration::from_millis(500);
@@ -904,6 +934,23 @@ impl Session {
                 && poll <= Instant::now()
             {
                 follow.read(terminals, id, shell.process.id(), false).await;
+                if follow.check_queue.is_some_and(|at| Instant::now() >= at)
+                    && !follow.behind
+                    && !follow.journal.unfinished()
+                    && !follow.detached
+                {
+                    follow.check_queue = None;
+                    let (reply, answer) = tokio::sync::oneshot::channel();
+                    let check = Input::Interactive(id, follow.instance, News::CheckQueue(reply));
+                    let _ = hub.send(check.into()).await;
+                    if let Ok(n) = answer.await
+                        && n != 0
+                        && follow.keys.submitted != 0
+                    {
+                        follow.keys.submitted = follow.keys.submitted.saturating_sub(n);
+                        follow.keys.uncertain = true;
+                    }
+                }
                 if let Some(deadline) = confirm_by {
                     if !follow.starting_antigravity() || follow.detached {
                         confirm_by = None;
@@ -918,6 +965,18 @@ impl Session {
                 }
                 poll = Instant::now() + LOOK;
             }
+            if let Some(agent) = &self.agent
+                && question != agent.question
+            {
+                question = agent.question;
+                prompt = agent.prompt();
+                self.dialog = question.map(|_| RequestId::new_v4());
+                // The journal can change after the last terminal paint.
+                self.version += 1;
+                let change = Input::Interactive(id, agent.instance, News::Prompt(prompt));
+                let _ = hub.send(change.into()).await;
+                continue;
+            }
             if self.look.is_some_and(|at| at <= Instant::now()) {
                 let runs = shell::has_program(&self.pty);
                 let told =
@@ -931,7 +990,19 @@ impl Session {
             }
             tokio::select! {
                 biased;
-                Some(command) = commands.recv() => self.obey(command, terminals, id).await,
+                Some(command) = commands.recv() => {
+                    // A question can open or close between journal polls.
+                    if matches!(command, Command::Call(_, Call::Submit(_) | Call::DialogKey { .. }))
+                        && let Some(agent) = &mut self.agent
+                        && matches!(agent.journal, Journal::Claude(_))
+                    {
+                        agent.read(terminals, id, shell.process.id(), false).await;
+                        if question != agent.question {
+                            self.dialog = None;
+                        }
+                    }
+                    self.obey(command, terminals, id).await;
+                },
                 status = shell.process.wait() => {
                     if let Ok(status) = status && !status.success() {
                         self.failure = Some(format!("The agent exited with {status}."));
@@ -967,6 +1038,7 @@ impl Session {
                 self.rest(&wire, &mut buf).await;
             }
             if let Some(agent) = &self.agent
+                && matches!(agent.journal, Journal::Codex(_))
                 && prompt != agent.prompt()
             {
                 prompt = agent.prompt();
@@ -1142,7 +1214,10 @@ impl Session {
             Call::DialogKey { dialog, key } => {
                 if self.dialog != Some(dialog)
                     || self.viewer(client).and_then(|v| v.sent.frame.dialog) != Some(dialog)
-                    || !matches!(key, Key::Up | Key::Down | Key::Enter | Key::Escape)
+                    || !matches!(
+                        key,
+                        Key::Up | Key::Down | Key::Enter | Key::Escape | Key::Left | Key::Right
+                    )
                 {
                     return caller.reply(Err(error(ErrorCode::Gone)));
                 }

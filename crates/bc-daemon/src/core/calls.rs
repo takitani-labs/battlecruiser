@@ -605,16 +605,6 @@ impl Core {
                 config,
                 prompt,
             } => self.start_for(token, request, by, config, prompt)?,
-            Call::Commands {
-                place: Place::Thread(id),
-                ..
-            } if self
-                .active
-                .get(&id)
-                .is_some_and(|r| r.live.interactive.is_some()) =>
-            {
-                Err(interactive::occupied())
-            }
             Call::Commands { account, place } => {
                 let folder = match place {
                     Place::Thread(id) => self.folder(id)?,
@@ -624,8 +614,17 @@ impl Core {
                 };
                 match (db::account(&self.db, account)?, folder) {
                     (Some(account), Ok(folder)) if account.in_use() => {
-                        if let Place::Thread(id) = place
-                            && let Some(run) = self.active.get(&id)
+                        let run = match place {
+                            Place::Thread(id) => self.active.get(&id),
+                            Place::NewIn(_) => None,
+                        };
+                        // Codex skills/list only reads metadata and opens no session.
+                        if run.is_some_and(|r| {
+                            r.live.interactive.is_some()
+                                && (account.engine != "codex" || account.id != r.row.config.account)
+                        }) {
+                            Err(interactive::occupied())
+                        } else if let Some(run) = run
                             && run.process == Process::Up
                             && let Some((owner, list)) = &run.commands
                             && *owner == account.id

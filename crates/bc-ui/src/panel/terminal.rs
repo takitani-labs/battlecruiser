@@ -62,7 +62,7 @@ enum State {
 pub struct Terminal {
     id: ThreadId,
     pub(crate) instance: Option<bc_proto::RequestId>,
-    inline: Option<(Mark, &'static str)>,
+    inline: Option<PromptKind>,
     dialog_scroll: gpui::ScrollHandle,
     dialog_selection: Option<usize>,
     store: Entity<Store>,
@@ -195,10 +195,9 @@ impl Focusable for Terminal {
 
 impl Terminal {
     pub(crate) fn inline(&mut self, prompt: Option<PromptKind>, cx: &mut Context<Self>) {
-        let header = prompt.map(Self::request);
-        if self.inline != header {
-            self.inline = header;
-            if header.is_some() {
+        if self.inline != prompt {
+            self.inline = prompt;
+            if prompt.is_some() {
                 // The hidden Hybrid terminal can be waiting for a paint before it takes the next frame.
                 self.painted();
                 self.reset_dialog();
@@ -518,7 +517,7 @@ impl Render for Terminal {
                     this.start(window, cx);
                 }
             }))
-            .when_some(self.inline, |d, header| {
+            .when_some(self.inline.map(Self::request), |d, header| {
                 let p = cx.palette();
                 d.border_1()
                     .border_color(if active { p.focus } else { header.0.color(p) })

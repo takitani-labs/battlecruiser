@@ -263,7 +263,7 @@ impl Pane {
                     this.awaiting = false;
                     let text = field.read(cx).text().clone();
                     this.before_edit(place, &text, cx);
-                    if !this.read_only(cx) {
+                    if this.can_compose(cx) {
                         this.type_command(&text, cx);
                     }
                     this.edit(place, text, window, cx);

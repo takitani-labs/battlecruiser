@@ -122,6 +122,8 @@ fn hybrid_followups_wait_for_the_cli_across_turns_and_reload_without_a_second_se
     let mut c = Core::take_over(c.db, "/next".into(), c.now, kept).unwrap();
     c.apply(news(News::Records(vec![end()])));
     assert_eq!(c.current().live.pending, pending);
+    assert_eq!(c.current().live.activity, Activity::Resting);
+    assert!(c.active[&T].turn.is_none());
     for (i, p) in pending.iter().enumerate() {
         c.apply(news(News::Records(vec![
             begin(),
@@ -141,6 +143,53 @@ fn hybrid_followups_wait_for_the_cli_across_turns_and_reload_without_a_second_se
             1
         );
     }
+}
+
+#[test]
+fn a_cancelled_hybrid_followup_does_not_hold_the_composer_or_get_sent_again() {
+    let mut c = with_engine("codex");
+    c.ok(first_in_terminal());
+    let instance = c.active[&T].live.interactive.unwrap().instance;
+    let news = |event| Input::Interactive(T, instance, event);
+    let check = |c: &mut Core| {
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        c.apply(news(News::CheckQueue(tx)));
+        rx.try_recv().unwrap()
+    };
+    let user = |key, prompt| Event::Item {
+        key: Key(key),
+        parent: None,
+        status: Status::Done,
+        content: Content::User(prompt),
+        parts: None,
+    };
+    let first = c.current().live.pending[0].prompt.clone();
+    c.apply(news(News::Ready));
+    c.apply(news(News::Records(vec![begin(), user(1, first.clone())])));
+    c.apply(news(News::Submitted(1, first.clone())));
+    assert_eq!(check(&mut c), 0);
+    c.apply(news(News::Records(vec![end()])));
+    assert_eq!(c.current().live.activity, Activity::Resting);
+    c.apply(news(News::Records(vec![
+        begin(),
+        user(2, "different".into()),
+    ])));
+    c.apply(news(News::Submitted(1, "queued now".into())));
+    assert_eq!(check(&mut c), 1);
+    let pending = c.current().live.pending;
+    assert_eq!(pending[0].state, PendingState::Unsure);
+    assert_eq!(pending[1].state, PendingState::Waiting);
+    c.apply(news(News::Records(vec![user(3, first), end()])));
+    assert_eq!(c.current().live.pending, pending[1..]);
+    assert_eq!(check(&mut c), 1);
+    assert_eq!(
+        c.ok(Call::TakeBack {
+            thread: T,
+            request: pending[1].request
+        }),
+        Reply::Done
+    );
+    assert!(c.current().live.pending.is_empty());
 }
 
 #[test]
@@ -231,6 +280,28 @@ fn a_failed_first_paste_can_be_taken_back_without_leaving_hybrid() {
     });
     assert!(c.current().live.pending.is_empty());
     assert_eq!(c.err(first_in_terminal()), ErrorCode::Gone);
+}
+
+#[test]
+fn a_codex_terminal_can_list_its_skills_without_opening_another_thread() {
+    let ask = Call::Commands {
+        account: A,
+        place: Place::Thread(T),
+    };
+    let mut c = with_engine("codex");
+    c.ok(interact(Place::NewIn(P)));
+    let out = c.call_as(1, ask.clone());
+    assert!(
+        out.iter()
+            .any(|o| matches!(o, Out::Commands(_, a, _) if a.id == A))
+    );
+    assert!(
+        !out.iter()
+            .any(|o| matches!(o, Out::Start(..) | Out::Interact(..) | Out::Control(..)))
+    );
+    let mut c = claude();
+    c.ok(interact(Place::NewIn(P)));
+    assert_eq!(c.err(ask), ErrorCode::Busy);
 }
 
 #[test]

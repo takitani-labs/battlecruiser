@@ -627,7 +627,8 @@ impl Run {
                 self.end(c, outcome)?;
                 if !begun || gone {
                     self.release(c, Outcome::Stopped, false)?;
-                } else if self.waiting().next().is_some() {
+                } else if self.process != Process::Interactive && self.waiting().next().is_some() {
+                    // A terminal starts its next turn only when the CLI records it.
                     self.open(c, false)?;
                 }
             }

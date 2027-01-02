@@ -73,6 +73,15 @@ impl Calls {
         self.ids.get(id.as_str()?).copied()
     }
 
+    pub fn question(&self) -> Option<Key> {
+        self.calls.iter().find_map(|(&key, call)| {
+            (call.parent.is_none()
+                && call.phase == Phase::Foreground
+                && call.tool.kind == ToolKind::Question)
+                .then_some(key)
+        })
+    }
+
     pub fn start(
         &mut self,
         id: String,

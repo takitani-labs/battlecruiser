@@ -91,7 +91,10 @@ impl Terminal {
             cx.stop_propagation();
             if let Input::Key { key, mods } = input
                 && mods == Mods::default()
-                && matches!(key, Key::Enter | Key::Escape | Key::Up | Key::Down)
+                && matches!(
+                    key,
+                    Key::Enter | Key::Escape | Key::Up | Key::Down | Key::Left | Key::Right
+                )
                 && self.dialog_key(key, cx)
             {
                 return;
