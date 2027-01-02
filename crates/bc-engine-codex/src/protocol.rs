@@ -1,5 +1,6 @@
 use crate::{
     asks::Asks,
+    commands,
     failure::{self, Limits, failure},
     items::Items,
     list,
@@ -154,8 +155,10 @@ pub(crate) struct Wire {
     items: Items,
     asks: Asks,
     messages: Messages,
-    /// Written before there was a conversation to put them in.
+    /// Written before there was a conversation to put them in, or before Codex said where their skills are.
     waiting: Vec<(RequestId, Value)>,
+    #[serde(default)]
+    looking: bool,
     /// Why there will be none.
     unopened: Option<Failure>,
     turn: Option<String>,
@@ -183,6 +186,7 @@ impl Wire {
             asks: Asks::default(),
             messages: Messages::default(),
             waiting: vec![],
+            looking: false,
             unopened: None,
             turn: None,
             stopping: false,
@@ -276,6 +280,27 @@ impl Wire {
         }
     }
 
+    fn deliver(&mut self, cx: &mut Cx) {
+        if self.looking || self.items.main.is_empty() {
+            return;
+        }
+        if self.waiting.iter().any(|(_, i)| commands::mentions(i)) {
+            self.looking = true;
+            let params = commands::of(&self.cwd);
+            self.rpc.ask(Sent::Skills, "skills/list", params, cx);
+        } else {
+            self.hand_over(&Value::Null, cx);
+        }
+    }
+
+    fn hand_over(&mut self, skills: &Value, cx: &mut Cx) {
+        let main = self.items.main.clone();
+        for (request, mut input) in std::mem::take(&mut self.waiting) {
+            commands::attach(&mut input, skills);
+            self.message(&main, Some(request), input, cx);
+        }
+    }
+
     fn keep(&mut self, cx: &mut Cx) {
         if !std::mem::replace(&mut self.ours, true) {
             cx.events.push(Event::Session(self.items.main.clone()));
@@ -342,9 +367,11 @@ impl Wire {
                     cx.events.push(Event::Mode(mode_in_words(mode, FULL)));
                 }
                 self.items.main = id.into();
-                for (request, input) in std::mem::take(&mut self.waiting) {
-                    self.message(id, Some(request), input, cx);
-                }
+                self.deliver(cx);
+            }
+            Sent::Skills => {
+                self.looking = false;
+                self.hand_over(result, cx);
             }
             Sent::Message => {
                 let turn = nonempty(&result["turn"]["id"]);
@@ -576,14 +603,11 @@ impl Protocol for Wire {
                 pictures,
             } => {
                 let input = input(history, text, pictures);
-                if self.items.main.is_empty() {
-                    self.waiting.push((request, input));
-                    if let Some(failure) = self.unopened.clone() {
-                        self.give_up(failure, cx);
-                    }
+                self.waiting.push((request, input));
+                if let Some(failure) = self.unopened.clone() {
+                    self.give_up(failure, cx);
                 } else {
-                    let main = self.items.main.clone();
-                    self.message(&main, Some(request), input, cx);
+                    self.deliver(cx);
                 }
             }
             // Codex gives nothing back. It reads what it has at once, also in the middle of an answer.
