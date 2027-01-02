@@ -137,6 +137,8 @@ pub struct Pane {
     store: Entity<Store>,
     #[cfg(unix)]
     pub(crate) composer_id: u64,
+    #[cfg(unix)]
+    pub(crate) fleet: Option<gpui::WeakEntity<crate::shell::machines::Fleet>>,
     pub(crate) default_view: AgentView,
     header_view: Option<(AgentView, bool)>,
     showing: Option<Showing>,
@@ -292,6 +294,8 @@ impl Pane {
             terminal: None,
             #[cfg(unix)]
             composer_id: 0,
+            #[cfg(unix)]
+            fleet: None,
             default_view: AgentView::default(),
             header_view: None,
             showing: None,

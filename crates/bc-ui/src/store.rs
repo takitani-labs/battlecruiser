@@ -49,7 +49,7 @@ pub struct Store {
     interrupted: BTreeSet<ThreadId>,
     /// The threads in whose shell a program is in front.
     programs: HashSet<ThreadId>,
-    checks: BTreeMap<ThreadId, BTreeSet<String>>,
+    checks: BTreeMap<ThreadId, bc_proto::RemoteCheck>,
     removing: HashSet<ThreadId>,
     /// Until the daemon has looked, nothing.
     recent: Option<Vec<Recent>>,
@@ -499,8 +499,24 @@ impl Store {
         self.programs.contains(&id)
     }
 
-    pub(crate) fn check_hosts(&self, id: ThreadId) -> Option<&BTreeSet<String>> {
-        self.checks.get(&id).filter(|hosts| !hosts.is_empty())
+    pub(crate) fn running_checks(&self, id: ThreadId) -> Option<String> {
+        let bc_proto::RemoteCheck::Running(hosts) = self.checks.get(&id)? else {
+            return None;
+        };
+        Some(
+            hosts
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(", "),
+        )
+    }
+
+    pub(crate) fn last_check(&self, id: ThreadId) -> Option<&str> {
+        let bc_proto::RemoteCheck::Last(host) = self.checks.get(&id)? else {
+            return None;
+        };
+        Some(host)
     }
 
     pub(crate) fn removing(&self, thread: ThreadId) -> bool {
@@ -883,7 +899,7 @@ impl Store {
                 Some(StoreEvent::Programs)
             }
             ServerMsg::RemoteChecks(checks) => {
-                self.checks = checks;
+                self.checks.extend(checks);
                 Some(StoreEvent::Programs)
             }
             ServerMsg::SoundLevel { listen, level } => {

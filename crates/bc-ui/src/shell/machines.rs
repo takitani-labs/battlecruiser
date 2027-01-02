@@ -73,8 +73,20 @@ impl Machine {
         }
     }
 
+    fn display_name(&self) -> &str {
+        if self.name == "local" {
+            "This PC"
+        } else {
+            &self.name
+        }
+    }
+
     fn label(&self, preference: Preference, cx: &App) -> String {
-        let mut text = format!("{}   {}   {preference:?}", self.name, self.status(cx));
+        let mut text = format!(
+            "{}   {}   {preference:?}",
+            self.display_name(),
+            self.status(cx)
+        );
         if let Some((at, load)) = self.load {
             if cx.background_executor().now().duration_since(at) >= FRESH {
                 text.push_str("   Last sample");
@@ -116,6 +128,11 @@ struct HostRows {
     rows: Vec<(ThreadId, OnceCell<String>)>,
 }
 
+struct Picker {
+    at: gpui::Point<gpui::Pixels>,
+    _dismiss: Subscription,
+}
+
 pub struct Fleet {
     tunnels: ssh::Tunnels,
     signals: bool,
@@ -125,7 +142,7 @@ pub struct Fleet {
     machines: Vec<Machine>,
     active: usize,
     shell: Entity<Shell>,
-    expanded: bool,
+    picker: Option<Picker>,
     note: String,
     note_for: Option<(usize, u64)>,
     busy: bool,
@@ -168,7 +185,7 @@ impl Fleet {
             machines: vec![local],
             active: 0,
             shell,
-            expanded: false,
+            picker: None,
             note,
             note_for: None,
             busy: false,
@@ -193,6 +210,48 @@ impl Fleet {
             .is_some_and(|s| s.read(cx).has(Feature::Machines))
     }
 
+    pub(crate) fn configured(&self, cx: &App) -> bool {
+        self.machines.len() > 1 && self.enabled(cx)
+    }
+
+    pub(crate) fn open_picker(
+        &mut self,
+        event: &gpui::ClickEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.enabled(cx) {
+            return;
+        }
+        let window = w.window_handle();
+        let fleet = cx.weak_entity();
+        let dismiss = cx.intercept_keystrokes(move |event, w, cx| {
+            if window == w.window_handle() {
+                let _ = fleet.update(cx, |f, cx| f.dismiss_picker(cx));
+                if event.keystroke.key == "escape" {
+                    keys::stepped(cx);
+                    cx.stop_propagation();
+                }
+            }
+        });
+        self.picker = Some(Picker {
+            at: event.position(),
+            _dismiss: dismiss,
+        });
+        cx.notify();
+    }
+
+    fn dismiss_picker(&mut self, cx: &mut Context<Self>) {
+        self.picker = None;
+        cx.notify();
+    }
+
+    pub(crate) fn auto(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.enabled(cx) {
+            self.choose(None, w, cx);
+        }
+    }
+
     fn sync(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.config.hosts.is_empty() {
             return;
@@ -204,7 +263,7 @@ impl Fleet {
             if self.active != 0 {
                 self.activate(0, None, w, cx);
             }
-            self.expanded = false;
+            self.picker = None;
             if self.machines[1..].iter().all(|m| {
                 m.shell
                     .as_ref()
@@ -301,7 +360,10 @@ impl Fleet {
 
     fn attach(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let fleet = cx.weak_entity();
-        self.shell.update(cx, |s, _| s.fleet = Some(fleet.clone()));
+        self.shell.update(cx, |s, cx| {
+            s.fleet = Some(fleet.clone());
+            s.pane.update(cx, |p, _| p.fleet = Some(fleet.clone()));
+        });
         let subscriptions = &mut self.machines[self.active].subscriptions;
         subscriptions.push(cx.observe(&self.shell, |f, _, cx| {
             if !f.config.hosts.is_empty() {
@@ -401,7 +463,7 @@ impl Fleet {
                 self.attach(w, cx);
             }
         }
-        self.expanded = false;
+        self.picker = None;
         self.shell.update(cx, |s, cx| {
             if let Some(what) = show {
                 s.open(what, w, cx);
@@ -720,7 +782,8 @@ impl Fleet {
         self.shell.read(cx).pane.clone().update(cx, |p, cx| {
             p.place_account(project, config, worktree, w, cx)
         });
-        self.say(format!("New thread on {}", self.machines[to].name), cx);
+        self.note.clear();
+        self.note_for = None;
     }
 
     fn say(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
@@ -807,10 +870,15 @@ impl Fleet {
 }
 
 impl Render for Fleet {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let enabled = self.enabled(cx);
-        let pane = self.shell.read(cx).pane.read(cx);
-        let showing = pane.showing();
+        let shell = self.shell.read(cx);
+        let pane = shell.pane.read(cx);
+        let showing = if shell.showing_links {
+            None
+        } else {
+            pane.showing()
+        };
         if self
             .note_for
             .is_some_and(|at| at != (self.active, pane.composer_id))
@@ -819,128 +887,140 @@ impl Render for Fleet {
             self.note_for = None;
         }
         let unsaved = (!enabled).then(|| self.unsaved_elsewhere(cx)).flatten();
-        let new = matches!(showing, Some(Showing::New(_)));
-        let teleport = pane.config(cx).and_then(|c| c.teleport);
-        let machines = (enabled
-            && (self.machines.len() > 1
-                || teleport.is_some()
-                || !self.note.is_empty()
-                || pane.needs_placement()))
-        .then(|| {
-            let p = cx.palette();
-            let here = &self.machines[self.active];
-            let label = match &teleport {
-                Some(route) => format!("Teleport to {}   (local Codex)", route.machine),
-                None => format!("{}   {}", here.name, here.status(cx)),
-            };
-            let look = if self.expanded {
-                Look::Secondary
-            } else {
-                Look::Ghost
-            };
-            let bar = div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .px(px(8.))
-                .py(px(3.))
-                .child(
-                    button("machines", label, look, cx)
-                        .map(|d| crate::features::menu(d, Feature::Machines))
-                        .on_click(cx.listener(|f, _, _, cx| {
-                            f.expanded = !f.expanded;
-                            cx.notify()
-                        })),
-                )
-                .when_some(teleport.as_ref(), |d, route| {
-                    let path = route.directory();
-                    let tip = path.clone();
-                    d.child(
-                        button("teleport-directory", "Copy remote path", Look::Ghost, cx)
-                            .map(|d| crate::features::menu(d, Feature::Machines))
-                            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                            .on_click(cx.listener(move |f, _, _, cx| {
-                                if f.enabled(cx) {
-                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                        path.clone(),
-                                    ));
-                                    f.say("Remote checkout path copied.", cx);
-                                }
-                            })),
-                    )
-                })
-                .when(showing.is_some() && (new || teleport.is_none()), |d| {
-                    d.child(
-                        button(
-                            "destination",
-                            if new { "Start on..." } else { "Continue on..." },
-                            Look::Ghost,
-                            cx,
-                        )
-                        .map(|d| crate::features::menu(d, Feature::Machines))
-                        .on_click(cx.listener(|f, _, _, cx| {
-                            f.expanded = !f.expanded;
-                            cx.notify()
-                        })),
-                    )
-                })
-                .when(new, |d| {
-                    d.child(
-                        button("auto-place", "Auto", Look::Secondary, cx)
-                            .map(|d| crate::features::menu(d, Feature::Machines))
-                            .tooltip(|w, cx| Tooltip::new("Choose a machine for this thread using available CPU and memory. Click before typing.").build(w, cx))
-                            .on_click(cx.listener(|f, _, w, cx| f.choose(None, w, cx))),
-                    )
-                })
-                .when(!self.note.is_empty(), |d| {
-                    let note = self.note.clone();
-                    d.child(
-                        div()
-                            .id("machine-note")
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .t12()
-                            .text_color(p.text_2)
-                            .child(note.clone())
-                            .tooltip(move |w, cx| Tooltip::new(note.clone()).build(w, cx)),
-                    )
-                });
-            div()
-                .flex_none()
-                .bg(p.sidebar)
-                .border_b_1()
-                .border_color(p.line)
-                .child(bar)
-                .when(self.expanded, |d| {
-                    let list = uniform_list(
-                        "select-machine",
-                        self.machines.len(),
-                        cx.processor(move |f, range: std::ops::Range<usize>, _, cx| {
-                            range
-                                .filter_map(|i| f.machine_row(i, showing, cx))
-                                .collect()
-                        }),
-                    )
-                    .h(px((self.machines.len().min(4) as f32) * 36.));
-                    d.child(list)
-                })
-        });
+        let picker = self.picker.as_ref().filter(|_| enabled);
         div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
-            .children(machines)
             .when_some(unsaved, |d, host| {
                 d.child(div().p(px(8.)).t13().child(format!(
                     "Unsaved draft on {host}. Turn on Machines to check it before closing."
                 )))
             })
+            .when(enabled && !self.note.is_empty() && picker.is_none(), |d| {
+                d.child(self.notice(cx))
+            })
             .child(div().flex_1().min_h_0().child(self.shell.clone()))
+            .when_some(picker, |d, picker| {
+                let width = (w.viewport_size().width - px(16.)).min(px(570.));
+                let at = gpui::point(
+                    picker.at.x - width / 2.,
+                    (picker.at.y + px(22.)).max(px(BAR)),
+                );
+                d.key_context(context::COVERED)
+                    .child(div().absolute().inset_0().occlude().on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|f, _, _, cx| f.dismiss_picker(cx)),
+                    ))
+                    .child(
+                        gpui::anchored()
+                            .position(at)
+                            .snap_to_window_with_margin(px(8.))
+                            .child(self.picker(showing, cx).w(width)),
+                    )
+            })
     }
 }
 
 impl Fleet {
+    fn notice(&self, cx: &Context<Self>) -> Div {
+        let p = cx.palette();
+        let note = self.note.clone();
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(12.))
+            .bg(p.raised)
+            .child(
+                div()
+                    .id("machine-note")
+                    .flex_1()
+                    .cut()
+                    .t13()
+                    .text_color(p.text)
+                    .child(note.clone())
+                    .tooltip(move |w, cx| Tooltip::new(note.clone()).build(w, cx)),
+            )
+            .when(!self.busy, |d| {
+                d.child(
+                    button("dismiss-machine-note", "Dismiss", Look::Ghost, cx).on_click(
+                        cx.listener(|f, _, _, cx| {
+                            f.note.clear();
+                            f.note_for = None;
+                            cx.notify();
+                        }),
+                    ),
+                )
+            })
+    }
+
+    fn picker(&self, showing: Option<Showing>, cx: &Context<Self>) -> Div {
+        let p = cx.palette();
+        let teleport = self
+            .shell
+            .read(cx)
+            .pane
+            .read(cx)
+            .config(cx)
+            .and_then(|c| c.teleport);
+        let title = match showing {
+            Some(Showing::New(_)) => "Start a thread on",
+            Some(Showing::Thread(_)) if teleport.is_none() => "Continue on another machine",
+            _ => "Machines",
+        };
+        let heading = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(10.))
+            .child(div().flex_1().cut().t13().bold().child(title))
+            .when_some(teleport, |d, route| {
+                let path = route.directory();
+                let tip = path.clone();
+                d.child(
+                    button("teleport-directory", "Copy remote path", Look::Ghost, cx)
+                        .map(|d| crate::features::menu(d, Feature::Machines))
+                        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                        .on_click(cx.listener(move |f, _, _, cx| {
+                            if f.enabled(cx) {
+                                cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                    path.clone(),
+                                ));
+                                f.say("Remote checkout path copied.", cx);
+                            }
+                        })),
+                )
+            })
+            .child(
+                button("close-machines", "Close", Look::Ghost, cx)
+                    .on_click(cx.listener(|f, _, _, cx| f.dismiss_picker(cx))),
+            );
+        let list = uniform_list(
+            "select-machine",
+            self.machines.len(),
+            cx.processor(move |f, range: std::ops::Range<usize>, _, cx| {
+                range
+                    .filter_map(|i| f.machine_row(i, showing, cx))
+                    .collect()
+            }),
+        )
+        .h(px((self.machines.len().min(4) as f32) * 36.));
+        div()
+            .debug_selector(|| "machine picker".into())
+            .occlude()
+            .rounded(px(crate::theme::CARD))
+            .py(px(6.))
+            .border_1()
+            .border_color(p.line)
+            .bg(p.raised)
+            .text_color(p.text)
+            .child(heading)
+            .when(!self.note.is_empty(), |d| d.child(self.notice(cx)))
+            .child(list)
+    }
+
     fn machine_row(&self, i: usize, showing: Option<Showing>, cx: &Context<Self>) -> Option<Div> {
         let machine = self.machines.get(i)?;
         let shell = self.shell.read(cx);
@@ -989,6 +1069,7 @@ impl Fleet {
             "Copy and continue"
         };
         let row = div()
+            .w_full()
             .flex()
             .items_center()
             .h(px(36.))
@@ -1103,12 +1184,13 @@ impl Shell {
     pub(super) fn other_machines(&self, cx: &Context<Self>) -> Option<Div> {
         let fleet = self.fleet.as_ref()?.upgrade()?;
         let f = fleet.read(cx);
-        if !f.enabled(cx) || f.machines.len() < 2 {
+        if !f.configured(cx) {
             return None;
         }
         let rows = f.others(&self.filter.read(cx).value(), cx);
         let count = rows.len();
-        let here = f.machines[f.active].name.clone();
+        let here = f.machines[f.active].display_name().to_owned();
+        let weak = fleet.downgrade();
         let list = uniform_list(
             "other-threads",
             count,
@@ -1130,7 +1212,7 @@ impl Shell {
                                 ""
                             },
                         );
-                        let label = format!("{}  /  {}   {state}", m.name, project.name);
+                        let label = format!("{}  /  {}   {state}", m.display_name(), project.name);
                         let title = t.title.clone();
                         let weak = s.fleet.clone()?;
                         let fill = cx.palette().fill;
@@ -1147,10 +1229,13 @@ impl Shell {
                                 .hover(move |s| s.bg(fill))
                                 .child(
                                     div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(4.))
                                         .t12()
                                         .text_color(cx.palette().text_2)
-                                        .truncate()
-                                        .child(label),
+                                        .child(div().flex_1().cut().child(label))
+                                        .children(threads::machine(store, t, None, cx)),
                                 )
                                 .child(div().t13().truncate().child(title))
                                 .on_click(move |_, w, cx| {
@@ -1181,7 +1266,20 @@ impl Shell {
                     d.child(heading(format!("Other machines ({count})")))
                         .child(div().min_h_0().h(px(count.min(7) as f32 * 44.)).child(list))
                 })
-                .child(heading(here)),
+                .child(
+                    heading(here)
+                        .id("machines")
+                        .debug_selector(|| "switch machines".into())
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .cursor_pointer()
+                        .child(icon("icons/chevron-down.svg", 12., cx.palette().text_2))
+                        .map(|d| crate::features::menu(d, Feature::Machines))
+                        .on_click(move |event, w, cx| {
+                            let _ = weak.update(cx, |f, cx| f.open_picker(event, w, cx));
+                        }),
+                ),
         )
     }
 }

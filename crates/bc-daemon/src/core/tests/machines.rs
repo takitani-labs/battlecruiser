@@ -272,11 +272,12 @@ fn the_window_sees_checks_until_the_last_caller_leaves() {
             })
             .unwrap();
         assert!(to.contains(&client));
-        let expected = names
-            .iter()
-            .map(|name| name.to_string())
-            .collect::<BTreeSet<_>>();
-        assert_eq!(checks.get(&T), (!expected.is_empty()).then_some(&expected));
+        let expected = if names.is_empty() {
+            RemoteCheck::Last("lab".into())
+        } else {
+            RemoteCheck::Running(names.iter().map(|name| name.to_string()).collect())
+        };
+        assert_eq!(checks.get(&T), Some(&expected));
         let message = ServerMsg::RemoteChecks(checks.clone());
         assert_eq!(
             serde_json::from_slice::<ServerMsg>(&encode(&message)).unwrap(),
@@ -307,6 +308,13 @@ fn the_window_sees_checks_until_the_last_caller_leaves() {
     c.apply(Input::Gone(3));
     notice(c.apply(Input::Gone(2)), 5, &["lab"]);
     notice(c.apply(Input::Gone(4)), 1, &[]);
+    c.apply(Input::Hello(6, PROTO));
+    notice(c.apply(Input::Call(Token(6, 1), Call::Watch)), 6, &[]);
+    notice(
+        c.apply(Input::Call(Token(5, 2), on("build"))),
+        1,
+        &["build"],
+    );
 }
 
 #[test]

@@ -1,7 +1,7 @@
 use super::*;
 use crate::shell::tests::{key, project, snapshot};
 use crate::store::{any_call, next_call};
-use bc_proto::{AccountId, Draft, ServerMsg};
+use bc_proto::{AccountId, Draft, RemoteCheck, ServerMsg};
 use gpui::{TestAppContext, VisualTestContext, size};
 use gpui_component::{Root, theme::ThemeMode};
 
@@ -170,16 +170,36 @@ fn the_header_distinguishes_the_agent_from_remote_checks_in_native_and_hybrid(
         cx.run_until_parked();
     };
     show(0, cx);
-    let checks = ServerMsg::RemoteChecks([(id, ["build".into(), "lab".into()].into())].into());
+    let here = "thread machine Agent on this PC";
+    assert!(cx.debug_bounds(here).is_some());
+    assert!(cx.debug_bounds("machine picker").is_none());
+    press(cx, here);
+    assert!(cx.debug_bounds("machine picker").is_some());
+    key(cx, "escape");
+    assert!(cx.debug_bounds("machine picker").is_none());
+    press(cx, "switch machines");
+    assert!(cx.debug_bounds("machine picker").is_some());
+    key(cx, "escape");
+    let checks = ServerMsg::RemoteChecks(
+        [(
+            id,
+            RemoteCheck::Running(["build".into(), "lab".into()].into()),
+        )]
+        .into(),
+    );
     app.local.update(cx, |s, cx| s.push(checks, cx));
     cx.run_until_parked();
-    let local = "thread machine Check · build, lab";
-    let remote = "thread machine lab";
+    let local = "thread machine Checks running on build, lab";
+    let remote = "thread machine Agent on lab";
+    let row = "thread host 1 build, lab";
+    assert!(cx.debug_bounds("machine detail Agent on this PC").is_some());
+    assert!(cx.debug_bounds(row).is_some());
     assert!(cx.debug_bounds(local).is_some());
     assert!(cx.debug_bounds(remote).is_none());
     show(1, cx);
     assert!(cx.debug_bounds(local).is_none());
     assert!(cx.debug_bounds(remote).is_some());
+    assert!(cx.debug_bounds(row).is_some());
     let mut opened = false;
     while !app.sends[1].is_empty() {
         let (call, what) = any_call(&app.sends[1]);
@@ -218,18 +238,48 @@ fn the_header_distinguishes_the_agent_from_remote_checks_in_native_and_hybrid(
     cx.run_until_parked();
     assert!(cx.debug_bounds("hybrid terminal").is_some());
     assert!(cx.debug_bounds(remote).is_some());
+    app.remote.update(cx, |s, cx| {
+        s.push(
+            ServerMsg::RemoteChecks([(id, RemoteCheck::Running(["worker".into()].into()))].into()),
+            cx,
+        )
+    });
+    cx.simulate_resize(size(px(540.), px(600.)));
+    cx.run_until_parked();
+    let narrow = cx
+        .debug_bounds("thread machine Checks running on worker")
+        .unwrap();
+    assert!(narrow.origin.y < px(BAR));
+    assert!(narrow.size.width >= px(200.));
+    assert!(cx.debug_bounds("machine detail Agent on lab").is_some());
+    cx.simulate_resize(size(px(1200.), px(800.)));
     show(0, cx);
     assert!(cx.debug_bounds(local).is_some());
     app.local.update(cx, |s, cx| {
-        s.push(ServerMsg::RemoteChecks(Default::default()), cx)
+        s.push(
+            ServerMsg::RemoteChecks([(id, RemoteCheck::Last("lab".into()))].into()),
+            cx,
+        )
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds(local).is_none());
     assert!(cx.debug_bounds(remote).is_none());
+    assert!(cx.debug_bounds(row).is_none());
+    assert!(cx.debug_bounds(here).is_some());
+    assert!(
+        cx.debug_bounds("machine detail Last remote check on lab")
+            .is_some()
+    );
     app.new_thread(1, cx);
-    assert!(cx.debug_bounds(remote).is_some());
+    assert!(cx.debug_bounds("thread machine Start on lab").is_some());
     app.new_thread(0, cx);
-    assert!(cx.debug_bounds(remote).is_none());
+    let start = cx.debug_bounds("thread machine Start on this PC").unwrap();
+    assert!(start.size.width >= px(150.));
+    assert!(cx.debug_bounds("auto place").is_some());
+    assert!(
+        cx.debug_bounds("machine detail Last remote check on lab")
+            .is_none()
+    );
 }
 
 #[gpui::test]
@@ -415,7 +465,7 @@ fn auto_skips_a_preferred_machine_with_a_persisted_draft(cx: &mut TestAppContext
     cx.run_until_parked();
     app.fleet.read_with(cx, |f, _| {
         assert_eq!(f.active, 0);
-        assert_eq!(f.note, "New thread on local");
+        assert!(f.note.is_empty());
         assert!(!f.busy);
     });
     key(cx, "a enter");

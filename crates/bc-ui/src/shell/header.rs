@@ -26,7 +26,7 @@ fn whole(name: SharedString) -> Tooltip {
 
 impl Shell {
     /// Over the open thread, and over the panel too.
-    pub(super) fn header(&self, cx: &Context<Self>) -> Option<Div> {
+    pub(super) fn header(&self, window: &Window, cx: &Context<Self>) -> Option<Div> {
         let Some(Showing::Thread(id)) = self.pane.read(cx).showing() else {
             return None;
         };
@@ -142,7 +142,9 @@ impl Shell {
             .border_b_1()
             .border_color(p.line)
             .child(names)
-            .children(self.pane.read(cx).machine_badge(cx))
+            .when(!narrow(window), |d| {
+                d.children(self.pane.read(cx).machine_badge(cx))
+            })
             .when(apart.is_none() && worktree.is_some(), |d| {
                 d.child(
                     div()

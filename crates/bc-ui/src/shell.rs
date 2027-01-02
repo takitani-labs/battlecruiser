@@ -977,9 +977,16 @@ impl Render for Shell {
             .flex_col()
             .when(narrow(window), |d| {
                 let p = cx.palette();
+                let pane = self.pane.read(cx);
+                let machine = if !self.showing_links && pane.thread().is_some() {
+                    pane.machine_badge(cx)
+                } else {
+                    None
+                };
                 d.child(
                     div()
-                        .h(px(36.))
+                        .h(px(if machine.is_some() { BAR } else { 36. }))
+                        .justify_between()
                         .px(px(4.))
                         .flex_none()
                         .flex()
@@ -992,7 +999,8 @@ impl Render for Shell {
                                 .child(icon("icons/panel-left.svg", 16., p.text_2))
                                 .child("Threads")
                                 .on_click(cx.listener(|s, _, w, cx| s.toggle(false, w, cx))),
-                        ),
+                        )
+                        .children(machine.map(|badge| badge.w(px(260.)))),
                 )
             })
             .children(self.banner(cx))

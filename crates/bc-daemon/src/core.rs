@@ -268,6 +268,7 @@ pub struct Core {
     pub db: Connection,
     build: String,
     clients: HashMap<Client, ClientState>,
+    checks: BTreeMap<ThreadId, RemoteCheck>,
     active: HashMap<ThreadId, Run>,
     suggestion_epoch: u64,
     // A brief can outlive the thread's agent and its Run.
@@ -392,6 +393,7 @@ impl Core {
             db,
             build,
             clients: HashMap::new(),
+            checks: BTreeMap::new(),
             active: HashMap::new(),
             suggestion_epoch: 0,
             pending_suggestions: HashMap::new(),
@@ -790,15 +792,26 @@ impl Core {
             .collect()
     }
 
-    fn remote_checks(&self) -> BTreeMap<ThreadId, BTreeSet<String>> {
-        let mut checks = BTreeMap::new();
-        for (thread, host) in self.clients.values().filter_map(|c| c.check.as_ref()) {
-            checks
-                .entry(*thread)
-                .or_insert_with(BTreeSet::new)
-                .insert(host.clone());
+    fn check_changed(&mut self, thread: ThreadId, machine: String) {
+        let active: BTreeSet<_> = self
+            .clients
+            .values()
+            .filter_map(|c| c.check.as_ref())
+            .filter(|(id, _)| *id == thread)
+            .map(|(_, host)| host.clone())
+            .collect();
+        let check = if active.is_empty() {
+            RemoteCheck::Last(machine)
+        } else {
+            RemoteCheck::Running(active)
+        };
+        if self.checks.get(&thread) != Some(&check) {
+            self.checks.insert(thread, check.clone());
+            self.send(
+                self.windows(),
+                ServerMsg::RemoteChecks([(thread, check)].into()),
+            );
         }
-        checks
     }
 
     fn refuse(&mut self, id: Client) {

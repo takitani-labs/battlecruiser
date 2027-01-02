@@ -24,7 +24,7 @@ impl Bars {
     pub fn new(cx: &mut Context<Shell>) -> Self {
         Self {
             strip: Kept::new(Shell::thread_tabs, cx),
-            header: Kept::new(|s, _, cx| s.header(cx), cx),
+            header: Kept::new(Shell::header, cx),
             tabs: Kept::new(Shell::tab_row, cx),
             heading: Kept::new(|s, _, cx| Some(s.heading(cx)), cx),
             footer: Kept::new(|s, _, cx| Some(s.footer(cx)), cx),

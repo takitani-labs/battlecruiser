@@ -151,9 +151,12 @@ impl Fleet {
         self.config = config;
         self.note.clear();
         self.note_for = None;
-        self.expanded = false;
+        self.picker = None;
         self.connect_enabled(w, cx);
-        self.shell.update(cx, |_, cx| cx.notify());
+        self.shell.update(cx, |s, cx| {
+            s.pane.update(cx, |_, cx| cx.notify());
+            cx.notify();
+        });
         cx.notify();
         Ok(())
     }

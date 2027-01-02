@@ -309,11 +309,8 @@ impl Core {
         let Some(state) = self.clients.remove(&client) else {
             return Ok(());
         };
-        if state.check.is_some() {
-            self.send(
-                self.windows(),
-                ServerMsg::RemoteChecks(self.remote_checks()),
-            );
+        if let Some((thread, machine)) = state.check {
+            self.check_changed(thread, machine);
         }
         if let Some(phone) = state.phone
             && !self.is_here(phone)

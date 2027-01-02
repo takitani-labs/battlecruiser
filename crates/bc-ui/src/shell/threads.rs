@@ -189,6 +189,52 @@ fn matching(order: &[ThreadId], names: &HashMap<ThreadId, Names>, query: &str) -
     matches(order, names, &words).collect()
 }
 
+pub(super) fn machine(
+    store: &Store,
+    thread: &Thread,
+    agent: Option<&str>,
+    cx: &App,
+) -> Option<impl IntoElement + use<>> {
+    if !store.has(Feature::Machines) {
+        return None;
+    }
+    let id = thread.id;
+    let p = cx.palette();
+    let (host, tip, ink, bg) = if let Some(names) = store.running_checks(id) {
+        let tip = format!("Checks running on {names}");
+        (names, tip, p.on_primary, p.primary)
+    } else if let Some(route) = &thread.config.teleport {
+        let tip = format!("Teleport tools on {}", route.machine);
+        (route.machine.clone(), tip, p.point, p.selected)
+    } else {
+        let host = agent?;
+        (
+            host.to_owned(),
+            format!("Agent on {host}"),
+            p.point,
+            p.selected,
+        )
+    };
+    Some(
+        div()
+            .id(("thread-host", id.0 as u64))
+            .flex_none()
+            .max_w(px(100.))
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .px(px(5.))
+            .rounded(px(4.))
+            .text_color(ink)
+            .bg(bg)
+            .medium()
+            .child(icon("icons/network.svg", 12., ink))
+            .child(div().cut().child(host.clone()))
+            .debug_selector(move || format!("thread host {} {host}", id.0))
+            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)),
+    )
+}
+
 pub(super) struct Threads {
     store: Entity<Store>,
     focus: FocusHandle,
@@ -777,7 +823,8 @@ impl Threads {
 
     fn thread_row(&self, id: ThreadId, now: Millis, cx: &Context<Self>) -> Option<Div> {
         let p = cx.palette();
-        let thread = self.store.read(cx).thread(id)?;
+        let store = self.store.read(cx);
+        let thread = store.thread(id)?;
         let names = self.names.get(&id)?;
         let label = label(thread, now);
         let quiet = label.state.is_none() && self.marked() != Some(id);
@@ -837,6 +884,7 @@ impl Threads {
             .children(snoozed.then(|| sign("bc/snooze.svg", "snoozed", p.text_3)))
             .children(apart.then(|| sign("bc/worktree.svg", "worktree", p.text_3)));
         let account = div().cut().child(names.account.clone());
+        let machine = machine(store, thread, store.remote_label(), cx);
         let body = div().flex().flex_col().gap(px(2.));
         if self.compact() {
             let top = top.child(title.flex_1()).child(time);
@@ -849,6 +897,7 @@ impl Threads {
                     )
                 })
                 .child(account.flex_1())
+                .children(machine)
                 .children(status);
             Some(body.child(top).child(bottom))
         } else {
@@ -857,7 +906,11 @@ impl Threads {
                 .child(project.flex_1())
                 .children(status)
                 .child(time);
-            Some(body.child(top).child(title).child(bottom.child(account)))
+            Some(
+                body.child(top)
+                    .child(title)
+                    .child(bottom.child(account.flex_1()).children(machine)),
+            )
         }
     }
 

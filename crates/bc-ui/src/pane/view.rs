@@ -70,64 +70,138 @@ fn mode_sign(agent: &str, mode: Mode) -> impl Fn(bool, &App) -> Stateful<Div> + 
 }
 
 impl Pane {
+    #[cfg(unix)]
+    fn picker(&self, cx: &App) -> Option<WeakEntity<crate::shell::machines::Fleet>> {
+        let fleet = self.fleet.as_ref()?;
+        (fleet.upgrade()?.read(cx).configured(cx) || self.needs_placement()).then(|| fleet.clone())
+    }
+
     pub(crate) fn machine_badge(&self, cx: &App) -> Option<Stateful<Div>> {
         let store = self.store.read(cx);
         if !store.has(Feature::Machines) {
             return None;
         }
-        let (config, checks) = match self.showing? {
+        let (config, thread) = match self.showing? {
             Showing::New(_) => (self.current()?.chosen.as_ref(), None),
-            Showing::Thread(id) => (Some(&store.thread(id)?.config), store.check_hosts(id)),
+            Showing::Thread(id) => (Some(&store.thread(id)?.config), Some(id)),
         };
+        let tools = config.and_then(|c| c.teleport.as_ref());
+        #[cfg(unix)]
+        let picker = if tools.is_some() {
+            self.fleet.clone()
+        } else {
+            self.picker(cx)
+        };
+        #[cfg(unix)]
+        let selectable = picker.is_some();
+        #[cfg(not(unix))]
+        let selectable = false;
         let remote = store.remote_label();
-        let mut labels = Vec::new();
-        let mut tips = Vec::new();
-        if let Some(route) = config.and_then(|c| c.teleport.as_ref()) {
-            labels.push(format!("Teleport · {}", route.machine));
-            tips.push(format!(
-                "Codex runs on {}. Its tools run on {}.",
-                remote.unwrap_or("this computer"),
-                route.machine
-            ));
-        } else if let Some(host) = remote {
-            labels.push(host.to_owned());
-            tips.push(format!("This thread uses the agent and files on {host}."));
-        }
-        if let Some(hosts) = checks {
-            let names = hosts
-                .iter()
-                .map(String::as_str)
-                .collect::<Vec<_>>()
-                .join(", ");
-            labels.push(format!("Check · {names}"));
-            tips.push(format!("Running remote checks on {names}."));
-        }
-        if labels.is_empty() {
+        let running = thread.and_then(|id| store.running_checks(id));
+        let last = thread.and_then(|id| store.last_check(id));
+        if !selectable && remote.is_none() && tools.is_none() && running.is_none() && last.is_none()
+        {
             return None;
         }
-        let label = SharedString::from(labels.join("  /  "));
-        let tip = SharedString::from(tips.join(" "));
+        let host = remote.unwrap_or("this PC");
+        let agent = match tools {
+            Some(route) => format!("Tools on {}", route.machine),
+            None if thread.is_none() => format!("Start on {host}"),
+            None => format!("Agent on {host}"),
+        };
+        let (label, detail) = if let Some(names) = &running {
+            (format!("Checks running on {names}"), Some(agent))
+        } else {
+            (
+                agent,
+                last.map(|name| format!("Last remote check on {name}"))
+                    .or_else(|| tools.map(|_| format!("Codex on {host}"))),
+            )
+        };
+        let mut tip = if let Some(route) = tools {
+            format!(
+                "Codex runs on {host}. Teleport runs its tools on {}.",
+                route.machine
+            )
+        } else {
+            format!("The agent and its files are on {host}.")
+        };
+        if let Some(names) = &running {
+            tip.push_str(&format!(" Running remote checks on {names}."));
+        } else if let Some(name) = last {
+            tip.push_str(&format!(" The last remote check ran on {name}."));
+        }
+        if selectable {
+            tip.push_str(" Click to choose a machine.");
+        }
         let p = cx.palette();
-        Some(
-            div()
-                .id("thread-machine")
-                .h(px(24.))
-                .flex_none()
-                .max_w(px(220.))
-                .flex()
-                .items_center()
-                .gap(px(5.))
-                .px(px(8.))
-                .rounded(px(CONTROL))
-                .bg(p.selected)
-                .text_color(p.point)
-                .t12()
-                .medium()
-                .child(icon("icons/network.svg", 14., p.point))
-                .child(div().cut().child(label.clone()))
-                .debug_selector(move || format!("thread machine {label}"))
-                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)),
-        )
+        let (bg, ink, sub) = if running.is_some() {
+            (p.primary, p.on_primary, p.on_primary_2)
+        } else if remote.is_some() || tools.is_some() {
+            (p.selected, p.point, p.text_2)
+        } else {
+            (p.fill, p.text_2, p.point)
+        };
+        let badge = div()
+            .id("thread-machine")
+            .h(px(if detail.is_some() { 40. } else { 30. }))
+            .flex_none()
+            .max_w(px(260.))
+            .when(thread.is_none(), |d| d.min_w(px(176.)))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .px(px(9.))
+            .rounded(px(CONTROL))
+            .bg(bg)
+            .text_color(ink)
+            .child(icon(
+                if remote.is_some() || tools.is_some() || running.is_some() {
+                    "icons/network.svg"
+                } else {
+                    "icons/cpu.svg"
+                },
+                16.,
+                ink,
+            ))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_grow_1()
+                    .flex()
+                    .flex_col()
+                    .child(div().t13().bold().cut().child(label.clone()))
+                    .when_some(detail, |d, detail| {
+                        d.child(
+                            div()
+                                .t12()
+                                .text_color(sub)
+                                .cut()
+                                .child(detail.clone())
+                                .debug_selector(move || format!("machine detail {detail}")),
+                        )
+                    }),
+            )
+            .debug_selector(move || format!("thread machine {label}"))
+            .tooltip(crate::widgets::unless_covered(move |w, cx| {
+                Tooltip::new(tip.clone()).build(w, cx)
+            }));
+        #[cfg(unix)]
+        let badge = badge.when_some(picker, |d, fleet| {
+            let hover = if running.is_some() {
+                p.primary_hover
+            } else {
+                p.fill_hover
+            };
+            d.child(icon("icons/chevron-down.svg", 13., ink))
+                .map(|d| crate::features::menu(d, Feature::Machines))
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .on_click(move |event, w, cx| {
+                    let _ = fleet.update(cx, |f, cx| f.open_picker(event, w, cx));
+                })
+        });
+        Some(badge)
     }
 
     fn new_thread(&self, id: ProjectId, cx: &Context<Self>) -> Div {
@@ -165,10 +239,23 @@ impl Pane {
                     .max_w_full()
                     .items_center()
                     .gap(px(4.))
-                    .children(self.machine_badge(cx))
                     .child(path)
                     .children(self.agent_button(cx.weak_entity(), false, cx)),
             )
+            .when_some(self.machine_badge(cx), |d, badge| {
+                let row = div().w_full().flex().justify_center().items_center().gap(px(6.)).child(badge);
+                #[cfg(unix)]
+                let row = row.when_some(self.picker(cx), |d, fleet| {
+                    d.child(button("auto-place", "Auto", Look::Secondary, cx)
+                        .debug_selector(|| "auto place".into())
+                        .map(|d| crate::features::menu(d, Feature::Machines))
+                        .tooltip(|w, cx| Tooltip::new("Choose a machine for this thread using available CPU and memory. Click before typing.").build(w, cx))
+                        .on_click(move |_, w, cx| {
+                            let _ = fleet.update(cx, |f, cx| f.auto(w, cx));
+                        }))
+                });
+                d.child(row)
+            })
             .when(empty, |d| {
                 d.child(
                     button("remove", "Remove this project", Look::Ghost, cx)

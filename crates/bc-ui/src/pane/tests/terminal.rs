@@ -728,7 +728,12 @@ fn teleport_keeps_the_local_account_and_sends_in_native_even_with_hybrid_selecte
     ui.update(|p, w, cx| p.place_account(PROJECT, chosen.clone(), false, w, cx));
     assert!(
         ui.cx
-            .debug_bounds("thread machine Teleport · worker")
+            .debug_bounds("thread machine Tools on worker")
+            .is_some()
+    );
+    assert!(
+        ui.cx
+            .debug_bounds("machine detail Codex on this PC")
             .is_some()
     );
     assert!(ui.cx.debug_bounds("agent view").is_none());

@@ -312,16 +312,18 @@ impl Core {
                 if !cfg!(unix)
                     || !machines::valid_name(&machine)
                     || matches!(machine.as_str(), "local" | "auto")
+                    || self
+                        .clients
+                        .get(&token.0)
+                        .is_some_and(|c| c.check.is_some())
                     || db::off(&self.db)?.contains(&Feature::Machines)
                     || !self.exists(Place::Thread(thread))?
                 {
                     Err(error(ErrorCode::Denied))
                 } else {
-                    self.clients.entry(token.0).or_default().check = Some((thread, machine));
-                    self.send(
-                        self.windows(),
-                        ServerMsg::RemoteChecks(self.remote_checks()),
-                    );
+                    self.clients.entry(token.0).or_default().check =
+                        Some((thread, machine.clone()));
+                    self.check_changed(thread, machine);
                     Ok(Reply::Done)
                 }
             }
@@ -385,9 +387,8 @@ impl Core {
                 self.clients.entry(token.0).or_default().watching = true;
                 self.out.push(Out::Scan(chosen(&shell.accounts)));
                 if !self.is_phone(token.0) {
-                    let checks = self.remote_checks();
-                    if !checks.is_empty() {
-                        self.send(vec![token.0], ServerMsg::RemoteChecks(checks));
+                    if !self.checks.is_empty() {
+                        self.send(vec![token.0], ServerMsg::RemoteChecks(self.checks.clone()));
                     }
                     for thread in self.programs.clone() {
                         let program = ServerMsg::Program { thread, runs: true };

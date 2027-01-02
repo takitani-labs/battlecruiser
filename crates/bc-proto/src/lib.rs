@@ -43,7 +43,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Raise it with any change that an older client or daemon would misread.
-pub const PROTO: u32 = 54;
+pub const PROTO: u32 = 55;
 
 /// The longest line the daemon reads from a client. It holds the largest picture with room to spare.
 pub const MAX_CALL_BYTES: usize = 32 * 1024 * 1024;
@@ -74,6 +74,14 @@ pub enum ClientMsg {
     HandOver { program: String },
     /// Only after `Welcome`. `id` comes back in the `Reply`.
     Call { id: u64, call: Call },
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum RemoteCheck {
+    Running(BTreeSet<String>),
+    /// The last reporting socket closed. The command's exit status is unknown.
+    Last(String),
 }
 
 /// `Welcome`, `Refused` and `Stopping` never change shape either.
@@ -132,8 +140,8 @@ pub enum ServerMsg {
         thread: ThreadId,
         runs: bool,
     },
-    /// All active remote checks by calling thread, including the initial set on Watch. Windows only.
-    RemoteChecks(BTreeMap<ThreadId, BTreeSet<String>>),
+    /// All known destinations on Watch, then just the threads that changed. Windows only.
+    RemoteChecks(BTreeMap<ThreadId, RemoteCheck>),
 
     // After `Call::Open`, for that thread.
     Change(Change),

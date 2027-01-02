@@ -20,7 +20,7 @@ fn said(home: &Home, args: &[&str]) -> Value {
 }
 
 #[test]
-fn auto_reports_only_the_selected_check_host_until_the_command_exits() {
+fn auto_reports_the_selected_host_and_marks_it_as_last_even_on_failure() {
     use std::os::unix::fs::PermissionsExt as _;
 
     let mut home = Home::new("in m1\nout begin\nout read\nout done\neof");
@@ -68,10 +68,13 @@ exec "$DAEMON" receive-check
             break checks;
         }
     };
-    assert_eq!(next(), [(T, ["builder".into()].into())].into());
+    assert_eq!(
+        next(),
+        [(T, RemoteCheck::Running(["builder".into()].into()))].into()
+    );
     home.write("finish", "");
     assert_eq!(check.wait().unwrap().code(), Some(23));
-    assert!(next().is_empty());
+    assert_eq!(next(), [(T, RemoteCheck::Last("builder".into()))].into());
     home.stop(true);
 }
 
