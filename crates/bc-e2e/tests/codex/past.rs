@@ -28,6 +28,15 @@ fn go_on(w: &mut Window, id: &str) -> ThreadId {
 
 #[test]
 fn a_session_goes_on_in_a_copy() {
+    copy_session(false);
+}
+
+#[test]
+fn a_shared_session_is_copied_in_the_selected_account_even_with_a_foreign_index_path() {
+    copy_session(true);
+}
+
+fn copy_session(linked: bool) {
     let (mut home, mut w) = launch("../told/parts");
     fs::create_dir(home.path("demo")).unwrap();
     let demo = home.path("demo").display().to_string();
@@ -46,6 +55,19 @@ fn a_session_goes_on_in_a_copy() {
     }
     let index = Connection::open(home.path(PERSONAL).join("state_5.sqlite")).unwrap();
     index.execute_batch(&sample("index.sql")).unwrap();
+    let file = format!("sessions/2026/12/27/rollout-2026-12-27T20-07-13-{ID}.jsonl");
+    let local = home.path(PERSONAL).join(&file);
+    if linked {
+        let other = home.path(CLIENT).join(&file);
+        fs::remove_file(&local).unwrap();
+        fs::hard_link(&other, &local).unwrap();
+        index
+            .execute(
+                "UPDATE threads SET rollout_path=?1 WHERE id=?2",
+                [other.to_str().unwrap(), ID],
+            )
+            .unwrap();
+    }
     drop(index);
     let listed = sessions(&mut w);
     let ids: Vec<_> = listed.iter().map(|s| &*s.id).collect();
@@ -93,7 +115,18 @@ fn a_session_goes_on_in_a_copy() {
     assert_eq!(copied.len(), 1);
     assert_eq!(copied[0]["threadId"], ID);
     assert_eq!(copied[0]["cwd"], demo);
-    assert!(copied[0]["path"].is_null());
+    if linked {
+        assert_eq!(copied[0]["path"], json!(local));
+        let launch: Value =
+            serde_json::from_str(&home.read(&format!("{PERSONAL}/launch.json"))).unwrap();
+        let index = home.path(&format!("state/codex-index/{}", account.0));
+        assert_eq!(launch["args"][3], "-c");
+        assert_eq!(launch["args"][4], format!("sqlite_home={}", json!(index)));
+        assert_eq!(fs::read_to_string(&local).unwrap(), sample("parts.jsonl"));
+        assert!(!home.path(CLIENT).join("told.ndjson").exists());
+    } else {
+        assert!(copied[0]["path"].is_null());
+    }
 
     home.write(&format!("{PERSONAL}/fixture"), "../told/whole");
     let old = go_on(&mut w, OLD);

@@ -1,6 +1,8 @@
 #![cfg(test)]
 
 mod common;
+#[path = "common/store.rs"]
+mod store;
 
 use bc_engine::{Cx, Engine, Event, Launch, Protocol, Spec};
 use bc_engine_codex::Codex;
@@ -195,7 +197,10 @@ fn the_program_is_the_persons_own() {
 
 /// The launch, and what the conversation is opened with.
 fn opened(spec: Spec) -> (Launch, String, Value) {
-    let session = Codex.session(spec).unwrap();
+    opening(Codex.session(spec).unwrap())
+}
+
+fn opening(session: bc_engine::Session) -> (Launch, String, Value) {
     let mut wire: Box<dyn Protocol> = session.protocol;
     let mut cx = Cx::default();
     wire.open(&mut cx);
@@ -324,6 +329,71 @@ fn a_conversation_of_another_account_is_opened_where_it_is() {
         let path = path.map(|path| path.to_str().unwrap().to_owned());
         assert_eq!(sent["path"].as_str(), path.as_deref(), "{id}");
     }
+}
+
+#[test]
+fn a_fork_can_use_a_local_link_when_the_index_points_outside_the_account() {
+    use store::{PARTS, file, index, sample};
+    let temp = tempfile::tempdir().unwrap();
+    let person = temp.path();
+    let local = sample(person, "personal");
+    let other = sample(person, "other");
+    let local_file = file(&local, PARTS);
+    let foreign_file = file(&other, PARTS);
+    let db = index(&local);
+    let point_to = |path: &Path| {
+        db.execute(
+            "UPDATE threads SET rollout_path=?1 WHERE id=?2",
+            [path.to_str().unwrap(), PARTS],
+        )
+        .unwrap();
+    };
+    let alternate = person.join("state with \"quotes\"").join("codex-index/2");
+    let spec = || {
+        let mut spec = common::spec(person);
+        spec.resume = Some(PARTS.into());
+        spec.copy_of = spec.resume.clone();
+        spec
+    };
+    let fork = || Codex::fork(spec(), &alternate);
+    point_to(&local_file);
+    let (ordinary, _, request) = opening(fork().unwrap());
+    assert!(request["path"].is_null());
+    assert_eq!(ordinary.args.len(), 3);
+
+    point_to(&foreign_file);
+    // Separate files with identical contents do not prove that they are the same conversation.
+    assert!(fork().is_err());
+    fs::remove_file(&local_file).unwrap();
+    fs::hard_link(&foreign_file, &local_file).unwrap();
+    let (launch, method, request) = opening(fork().unwrap());
+    assert_eq!(method, "thread/fork");
+    assert_eq!(request["threadId"], PARTS);
+    assert_eq!(request["path"], json!(local_file.canonicalize().unwrap()));
+    assert_eq!(launch.env, ordinary.env);
+    assert_eq!(launch.args[3], "-c");
+    assert_eq!(
+        launch.args[4],
+        format!("sqlite_home={}", json!(alternate)).as_str()
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT rollout_path FROM threads WHERE id=?1",
+            [PARTS],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        foreign_file.to_str().unwrap()
+    );
+
+    let mut resume = spec();
+    resume.copy_of = None;
+    assert_eq!(opened(resume).0.args, ordinary.args);
+    let legacy = store::read("parts.jsonl").replace("paginated", "legacy");
+    fs::write(&local_file, legacy).unwrap();
+    assert_eq!(fork().unwrap().launch.args, ordinary.args);
+    fs::write(&local_file, store::read("whole.jsonl")).unwrap();
+    assert!(fork().is_err());
 }
 
 #[test]

@@ -233,8 +233,16 @@ fn launch(home: PathBuf, cwd: PathBuf, env: Env) -> Result<(Launch, Paths, Strin
 
 impl Codex {
     pub fn native(spec: Spec, teleport: bool) -> Result<Session, Failure> {
+        Self::open(spec, teleport, None)
+    }
+
+    pub fn fork(spec: Spec, index: &Path) -> Result<Session, Failure> {
+        Self::open(spec, false, Some(index))
+    }
+
+    fn open(spec: Spec, teleport: bool, index: Option<&Path>) -> Result<Session, Failure> {
         let settings = settings(&spec.home);
-        let (launch, paths, login) = launch(spec.home.clone(), spec.cwd, spec.env)?;
+        let (mut launch, paths, login) = launch(spec.home.clone(), spec.cwd, spec.env)?;
         let mut config = Map::new();
         if let Some(effort) = spec.effort {
             config.insert("model_reasoning_effort".into(), effort.into());
@@ -242,17 +250,24 @@ impl Codex {
         if settings.model_reasoning_summary.is_none() {
             config.insert("model_reasoning_summary".into(), "auto".into());
         }
-        let elsewhere = spec
-            .resume
-            .as_ref()
-            .and_then(|id| elsewhere(id, &spec.home, paths.person.as_deref()?));
+        let copy = spec.resume.is_some() && spec.copy_of == spec.resume;
+        let path = match &spec.resume {
+            Some(id) => rollout(
+                &spec.home,
+                id,
+                paths.person.as_deref(),
+                index.filter(|_| copy),
+                &mut launch,
+            )?,
+            None => None,
+        };
         let protocol = Wire::new(
             paths,
             login,
             Start {
-                copy: spec.resume.is_some() && spec.copy_of == spec.resume,
+                copy,
                 resume: spec.resume,
-                path: elsewhere.map(|path| path.to_string_lossy().into_owned()),
+                path: path.map(|path| path.to_string_lossy().into_owned()),
                 model: spec.model,
                 provider: text(settings.model_provider).unwrap_or("openai".into()),
                 sets_effort: text(settings.model_reasoning_effort).is_some(),
@@ -390,16 +405,33 @@ fn asked_for(program: &Program) -> Option<String> {
     })
 }
 
-/// The file of a conversation that is not in `home` but with another account. Codex finds a conversation by its id only
-/// in the home it runs with, but goes on with any file that it is given.
-fn elsewhere(id: &str, home: &Path, person: &Path) -> Option<PathBuf> {
-    if conversation(home, id).is_some() {
-        return None;
+fn rollout(
+    home: &Path,
+    id: &str,
+    person: Option<&Path>,
+    index: Option<&Path>,
+    launch: &mut Launch,
+) -> Result<Option<PathBuf>, Failure> {
+    let Some(local) = conversation(home, id) else {
+        return Ok(person.and_then(|person| {
+            homes(person)
+                .into_iter()
+                .filter(|(_, other)| other != home)
+                .find_map(|(_, other)| conversation(&other, id))
+        }));
+    };
+    let Some(index) = index else {
+        return Ok(None);
+    };
+    let path = crate::interactive::linked_rollout(home, id, &local).map_err(|_| Failure::Agent {
+        message: "Cannot verify the original Codex session in this account. The message was not sent.".into(),
+    })?;
+    if path.is_some() {
+        // For paginated histories Codex checks the index even with an explicit path.
+        let setting = format!("sqlite_home={}", Value::from(system::text(index)));
+        launch.args.extend(["-c".into(), setting.into()]);
     }
-    let homes = homes(person).into_iter();
-    homes
-        .filter(|(_, other)| other != home)
-        .find_map(|(_, other)| conversation(&other, id))
+    Ok(path)
 }
 
 /// Codex keeps them by year, month and day, so the newest is found first. It can pack one that was not used for a week,

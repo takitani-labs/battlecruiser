@@ -192,6 +192,7 @@ fn session(
     };
     let opens = start.opens;
     let route = start.config.teleport.take();
+    let account = start.config.account;
     let spec = start.spec(std::env::vars_os().collect());
     if engine.name() == "claude" && spec.resume.is_some() {
         let homes = crate::hub::claude_homes(&in_use.borrow());
@@ -199,6 +200,10 @@ fn session(
             .map_err(|message| Failure::Agent { message })?;
     }
     let mut session = match route {
+        None if engine.name() == "codex" && spec.copy_of.is_some() => {
+            let index = known[1].join("codex-index").join(account.0.to_string());
+            bc_engine_codex::Codex::fork(spec, &index)?
+        }
         None => engine.session(spec)?,
         #[cfg(unix)]
         Some(route) if engine.name() == "codex" => {

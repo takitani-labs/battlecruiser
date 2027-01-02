@@ -238,7 +238,7 @@ fn subagent(meta: &Value) -> bool {
 }
 
 // A Native handoff can leave a thread indexed here whose file is in a different profile.
-fn resume_path(home: &Path, id: &str) -> io::Result<Option<PathBuf>> {
+fn indexed(home: &Path, id: &str) -> io::Result<Option<(PathBuf, bool)>> {
     if let Some(state) = past::state(home) {
         if !state.symlink_metadata()?.is_file() {
             return Err(INVALID.into());
@@ -252,11 +252,44 @@ fn resume_path(home: &Path, id: &str) -> io::Result<Option<PathBuf>> {
             )
             .optional()
             .map_err(io::Error::other)?;
-        if let Some((path, archived)) = row {
-            return Ok((!archived).then(|| PathBuf::from(path)));
-        }
+        return Ok(row.map(|(path, archived)| (PathBuf::from(path), archived)));
     }
-    Ok(conversation(home, id))
+    Ok(None)
+}
+
+fn resume_path(home: &Path, id: &str) -> io::Result<Option<PathBuf>> {
+    match indexed(home, id)? {
+        Some((path, archived)) => Ok((!archived).then_some(path)),
+        None => Ok(conversation(home, id)),
+    }
+}
+
+/// Codex rejects a fork if its index names a different home, even when the
+/// selected account has a hard link to exactly the same rollout.
+pub(super) fn linked_rollout(home: &Path, id: &str, local: &Path) -> io::Result<Option<PathBuf>> {
+    let Some((indexed, false)) = indexed(home, id)? else {
+        return Ok(None);
+    };
+    if indexed == local
+        || local.extension().is_some_and(|ext| ext == "zst")
+        || !indexed.try_exists()?
+    {
+        return Ok(None);
+    }
+    let home = system::real(home)?;
+    let indexed = system::real(&indexed)?;
+    if indexed.starts_with(&home) {
+        return Ok(None);
+    }
+    let mut session = Session::new(&home.join("sessions"), system::real(local)?, None)?;
+    let header = session.header(true)?.ok_or(INVALID)?;
+    if header["payload"]["history_mode"] != "paginated" {
+        return Ok(None);
+    }
+    if session.id != id || system::identity(&indexed, &indexed.metadata()?) != Some(session.file) {
+        return Err(INVALID.into());
+    }
+    Ok(Some(session.path))
 }
 
 impl Journal {
