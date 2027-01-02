@@ -58,6 +58,9 @@ impl Core {
             | Call::Stop { .. }
             | Call::Answer { .. }
             | Call::Seen { .. }
+            | Call::SnoozeThread { .. }
+            | Call::UnsnoozeThread { .. }
+            | Call::CloseThread { .. }
             | Call::Draft { .. }
             | Call::SaveDraft { .. }
             | Call::Push { .. }
@@ -81,10 +84,7 @@ impl Core {
             | Call::Resume { .. }
             | Call::Configure { .. }
             | Call::Rename { .. }
-            | Call::CloseThread { .. }
             | Call::ReopenThread { .. }
-            | Call::SnoozeThread { .. }
-            | Call::UnsnoozeThread { .. }
             | Call::RemoveWorktree { .. }
             | Call::Commands { .. }
             | Call::InRepository { .. }

@@ -494,9 +494,17 @@ fn calls() -> Vec<(Call, bool)> {
             false,
         ),
         (Call::RemoveWorktree { thread }, false),
-        (Call::CloseThread { thread, stop: true }, false),
+        (Call::SnoozeThread { thread }, true),
+        (Call::UnsnoozeThread { thread }, true),
+        (
+            Call::CloseThread {
+                thread,
+                stop: false,
+            },
+            true,
+        ),
+        (Call::CloseThread { thread, stop: true }, true),
         (Call::ReopenThread { thread }, false),
-        (Call::SnoozeThread { thread }, false),
         (
             Call::Resume {
                 thread,
@@ -504,7 +512,6 @@ fn calls() -> Vec<(Call, bool)> {
             },
             false,
         ),
-        (Call::UnsnoozeThread { thread }, false),
         (
             Call::Commands {
                 account: AccountId(1),

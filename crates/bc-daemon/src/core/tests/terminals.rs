@@ -556,20 +556,18 @@ fn a_handoff_excludes_all_senders_even_while_native_is_retiring() {
         assert_eq!(c.err(call), ErrorCode::Busy);
     }
     for stop in [false, true] {
+        let off = Call::Switch {
+            feature: Feature::Terminal,
+            on: false,
+            stop,
+        };
         assert_eq!(
-            reply(c.apply(Input::Call(Token(2, 10), close(stop))), 10)
+            reply(c.apply(Input::Call(Token(2, 10), off.clone())), 10)
                 .unwrap_err()
                 .code,
             ErrorCode::Denied
         );
-        assert_eq!(
-            c.err(Call::Switch {
-                feature: Feature::Terminal,
-                on: false,
-                stop
-            }),
-            ErrorCode::Denied
-        );
+        assert_eq!(c.err(off), ErrorCode::Denied);
     }
     c.apply(Input::Interactive(T, req(777), News::Ended(None)));
     assert!(c.active[&T].live.interactive.is_some());
@@ -630,8 +628,10 @@ fn stopping_a_terminal_needs_confirmation_for_this_instance_and_client() {
     let out = c.apply(Input::Interactive(T, instance, News::ConfirmClose));
     assert_eq!(reply(out, 3).unwrap_err().code, ErrorCode::Busy);
     c.apply(Input::Hello(2, PROTO));
+    c.clients.entry(2).or_default().phone = Some(PhoneId(2));
     ask(&mut c, 2, true, false);
-    c.apply(Input::Interactive(T, instance, News::ConfirmClose));
+    let out = c.apply(Input::Interactive(T, instance, News::ConfirmClose));
+    assert_eq!(reply(out, 3).unwrap_err().code, ErrorCode::Busy);
     ask(&mut c, 1, true, true);
     c.apply(Input::Interactive(T, req(876), News::Ended(None)));
     assert!(c.row().closed.is_none());
