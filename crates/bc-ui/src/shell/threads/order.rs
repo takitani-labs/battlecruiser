@@ -141,11 +141,11 @@ impl Threads {
                 self.index(Some(held))?;
                 let project = self.store.read(cx).thread(id)?.project;
                 let first = self.index(Some(Row::Project(project)))? + 1;
-                let nested = &self.families.nested;
                 let ids = &self.stacks.get(&project)?.threads;
-                let families: Vec<_> = ids.chunk_by(|_, id| nested.contains_key(id)).collect();
+                let families: Vec<_> = ids.chunk_by(|_, &id| self.families.follows(id)).collect();
                 let held = *families.iter().find(|family| family[0] == id)?;
-                let (to, line) = between(y, first, families.iter().map(|f| f.len()));
+                let rows = families.iter().map(|f| self.families.shown(f).count());
+                let (to, line) = between(y, first, rows);
                 let ids = moved(&families, held, to)?.concat();
                 Some((line, Order::Threads(project, ids)))
             }
@@ -153,7 +153,7 @@ impl Threads {
                 let blocks = self.projects.iter().map(|one| {
                     let unfolded = self.layout.grouped && !self.layout.folded.contains(one);
                     let threads = self.stacks.get(one).filter(|_| unfolded);
-                    1 + threads.map_or(0, |stack| stack.threads.len())
+                    1 + threads.map_or(0, |s| self.families.shown(&s.threads).count())
                 });
                 let (to, line) = between(y, 0, blocks);
                 Some((line, Order::Projects(moved(&self.projects, id, to)?)))
@@ -199,7 +199,7 @@ impl Threads {
         self.reorder(cx);
     }
 
-    fn reorder(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn reorder(&mut self, cx: &mut Context<Self>) {
         self.arrange(self.store.clone().read(cx));
         // A tab can be dragged while the list shows what a filter finds.
         if !self.filtering {

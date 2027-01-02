@@ -100,6 +100,8 @@ pub(super) struct Layout {
     pub tab_switch: TabSwitch,
     pub opened: Opened,
     pub folded: BTreeSet<ProjectId>,
+    /// The threads that show what their agents opened. Any other one keeps it folded.
+    pub unfolded_families: BTreeSet<ThreadId>,
     pub last: BTreeMap<ProjectId, ThreadId>,
     /// In the order the person gave them. Without one they sort themselves.
     pub projects: Vec<ProjectId>,
