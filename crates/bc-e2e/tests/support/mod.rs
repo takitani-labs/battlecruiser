@@ -15,6 +15,7 @@ pub const AGENT: &str = env!("CARGO_BIN_EXE_fake-agent");
 pub const T: ThreadId = ThreadId(1);
 pub const WAIT: Duration = Duration::from_secs(15);
 
+#[track_caller]
 pub fn until<T>(timeout: Duration, mut check: impl FnMut() -> Option<T>) -> T {
     let deadline = Instant::now() + timeout;
     loop {
@@ -256,6 +257,10 @@ impl Drop for Home {
         if running {
             self.kill();
         }
+        if failed {
+            let log = fs::read(self.path("log")).unwrap_or_default();
+            eprintln!("The daemon said:\n{}", String::from_utf8_lossy(&log));
+        }
         let mut left = vec![];
         for name in ["pid-a", "pid-b", "child"] {
             if let Some(pid) = fs::read_to_string(self.path(&format!("project/{name}")))
@@ -322,6 +327,7 @@ impl Window {
             );
         }
     }
+    #[track_caller]
     pub fn message(&mut self) -> ServerMsg {
         let mut line = vec![];
         assert_ne!(
@@ -331,6 +337,7 @@ impl Window {
         );
         serde_json::from_slice(&line).unwrap()
     }
+    #[track_caller]
     pub fn eof(&mut self) {
         assert_eq!(read(&mut self.reader, &mut [0]).unwrap(), 0);
     }
@@ -344,6 +351,7 @@ impl Window {
             }))
             .unwrap();
     }
+    #[track_caller]
     pub fn result(&mut self, call: Call) -> Result<Reply, CallError> {
         self.request(call);
         loop {
@@ -353,6 +361,7 @@ impl Window {
             }
         }
     }
+    #[track_caller]
     pub fn call(&mut self, call: Call) -> Reply {
         self.result(call).unwrap()
     }
@@ -389,12 +398,14 @@ impl Window {
             Reply::Thread(T)
         );
     }
+    #[track_caller]
     pub fn open(&mut self, thread: ThreadId) -> Transcript {
         let Reply::Opened(t) = self.call(Call::Open { thread }) else {
             panic!()
         };
         t
     }
+    #[track_caller]
     pub fn fold(&mut self, t: &mut Transcript, condition: impl Fn(&Transcript) -> bool) {
         let deadline = Instant::now() + WAIT;
         while !condition(t) {
@@ -408,12 +419,14 @@ impl Window {
             }
         }
     }
+    #[track_caller]
     pub fn ended(&mut self) -> Transcript {
         let mut t = self.open(T);
         self.fold(&mut t, |t| t.page.turns.last().unwrap().end.is_some());
         t
     }
     /// The list of pictures comes after the change that ends the turn.
+    #[track_caller]
     pub fn listed(&mut self, albums: usize) -> Transcript {
         let mut t = self.ended();
         self.fold(&mut t, |t| t.albums.len() == albums);
