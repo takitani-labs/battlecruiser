@@ -41,6 +41,7 @@ fn draft_and_delivery_transitions() {
                 call,
                 match place {
                     Place::Thread(thread) => Call::Send {
+                        by: None,
                         thread,
                         request,
                         account: config.account,

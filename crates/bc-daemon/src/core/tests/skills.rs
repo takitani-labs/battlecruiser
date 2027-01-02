@@ -18,6 +18,7 @@ fn setup(on: bool, always: bool) -> SkillSetup {
 
 fn says(n: u128, text: &str) -> Call {
     Call::Send {
+        by: None,
         request: req(n),
         thread: T,
         account: A,

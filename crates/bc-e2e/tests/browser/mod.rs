@@ -149,6 +149,7 @@ fn an_unreadable_copy_leaves_the_message_unsent() {
     fs::create_dir_all(home.path("state/tabs/9.md")).unwrap();
     let prompt = Prompt::from("[Tab #9 secret]");
     window.call(Call::Send {
+        by: None,
         request: RequestId::from_u128(2),
         thread: T,
         account: AccountId(1),

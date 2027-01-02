@@ -4,7 +4,7 @@ Run these with "$BATTLECRUISERD" in front, which is set for you.
   agents accounts                    The accounts in use, with their agent and models
   agents list                        The open threads of this project
   agents start ACCOUNT PROMPT        Open a thread. ACCOUNT is an id, a name or an agent, such as codex
-  agents prompt THREAD PROMPT        Send a message. A thread that works takes it into its turn
+  agents prompt THREAD PROMPT        Send a message to an open thread, including one in Terminal or Hybrid
   agents wait THREAD                 Wait until it stops working
   agents read THREAD                 Its last answer, without waiting
   agents answer THREAD ASK ANSWER    Answer what it asks: allow or deny, or one argument for each question

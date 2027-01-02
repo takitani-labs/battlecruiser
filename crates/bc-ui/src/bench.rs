@@ -225,6 +225,7 @@ async fn stream(
     })?;
     let sent = store.update(cx, |store, _| {
         store.call(Call::Send {
+            by: None,
             request: RequestId::new_v4(),
             thread,
             account,

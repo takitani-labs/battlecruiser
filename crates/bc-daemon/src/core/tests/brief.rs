@@ -93,6 +93,7 @@ fn auto_naming_and_highlights_update_on_start_and_turn_end() {
 
     // Turn 2 finishes: newest highlight appears first.
     c.ok(Call::Send {
+        by: None,
         request: req(2),
         thread: T,
         account: A,

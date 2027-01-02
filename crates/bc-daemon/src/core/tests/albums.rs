@@ -132,6 +132,7 @@ fn what_a_person_sends_is_in_the_list_once_the_agent_read_it() {
         pictures: vec![picture(1), picture(2)],
     };
     let message = |n, prompt: Prompt| Call::Send {
+        by: None,
         thread: T,
         account: A,
         request: req(n),

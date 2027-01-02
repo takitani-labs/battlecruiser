@@ -12,7 +12,7 @@ pub fn may(call: &Call) -> bool {
         | Call::Body { .. }
         | Call::Picture { .. }
         | Call::QuickReplies { .. }
-        | Call::Send { .. }
+        | Call::Send { by: None, .. }
         | Call::TakeBack { .. }
         | Call::Answer { .. }
         | Call::Seen { .. }

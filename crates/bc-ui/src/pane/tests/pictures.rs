@@ -138,6 +138,7 @@ impl Ui<'_> {
         assert_eq!(
             call,
             Call::Send {
+                by: None,
                 thread: ONE,
                 account: AccountId(1),
                 was,

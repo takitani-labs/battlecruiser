@@ -640,6 +640,7 @@ impl World {
                 Ok(Reply::Thread(id))
             }
             Call::Send {
+                by: _,
                 request,
                 thread,
                 prompt,

@@ -181,6 +181,9 @@ pub enum Call {
         request: RequestId,
         thread: ThreadId,
         account: AccountId,
+        /// Origin of an inter-thread prompt. Absent for the desktop and phones.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<ThreadId>,
         was: Prompt,
         prompt: Prompt,
     },

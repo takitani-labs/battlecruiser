@@ -53,7 +53,7 @@ impl Core {
             Call::Watch
             | Call::Close { .. }
             | Call::QuickReplies { .. }
-            | Call::Send { .. }
+            | Call::Send { by: None, .. }
             | Call::TakeBack { .. }
             | Call::Stop { .. }
             | Call::Answer { .. }
@@ -80,6 +80,7 @@ impl Core {
             | Call::Start { .. }
             | Call::StartInteractive { .. }
             | Call::StartFor { .. }
+            | Call::Send { by: Some(_), .. }
             | Call::AnswerFor { .. }
             | Call::Resume { .. }
             | Call::Configure { .. }

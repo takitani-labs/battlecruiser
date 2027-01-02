@@ -432,6 +432,69 @@ fn a_terminal_requires_the_account_that_saved_the_session() {
 }
 
 #[test]
+fn an_agent_prompt_requires_two_open_threads_in_one_project_until_commit() {
+    let mut c = with_engine("codex");
+    c.ok(interact(Place::NewIn(P)));
+    let instance = c.current().live.interactive.unwrap().instance;
+    c.apply(Input::Interactive(T, instance, News::Ready));
+    c.apply(Input::Interactive(
+        T,
+        instance,
+        News::Records(vec![Event::Session(req(42).to_string())]),
+    ));
+    let Reply::Thread(source) = c.ok(interact(Place::NewIn(P))) else {
+        panic!()
+    };
+    let prompt = |by| Call::Send {
+        by: Some(by),
+        thread: T,
+        account: A,
+        request: req(9),
+        was: Prompt::default(),
+        prompt: "hello".into(),
+    };
+    assert_eq!(c.err(prompt(T)), ErrorCode::Denied);
+    assert_eq!(c.err(prompt(ThreadId(999))), ErrorCode::Denied);
+    c.apply(Input::Project(Token(1, 3), Ok(("/q".into(), "q".into()))));
+    let Reply::Thread(other) = c.ok(interact(Place::NewIn(ProjectId(2)))) else {
+        panic!()
+    };
+    assert_eq!(c.err(prompt(other)), ErrorCode::Denied);
+    c.clients.entry(2).or_default().phone = Some(PhoneId(2));
+    let spoof = c.apply(Input::Call(Token(2, 8), prompt(source)));
+    assert_eq!(reply(spoof, 8).unwrap_err().code, ErrorCode::Denied);
+    let key = c.active[&source].live.interactive.unwrap().instance;
+    c.apply(Input::Interactive(source, key, News::Ended(None)));
+    c.ok(Call::CloseThread {
+        thread: source,
+        stop: false,
+    });
+    assert_eq!(c.err(prompt(source)), ErrorCode::Denied);
+    c.ok(Call::ReopenThread { thread: source });
+    let dialog = |p| Input::Interactive(T, instance, News::Prompt(p));
+    c.apply(dialog(Some(terminal::PromptKind::Permission)));
+    assert_eq!(c.err(prompt(source)), ErrorCode::Busy);
+    c.apply(dialog(None));
+    let mut out = c.call_as(9, prompt(source)).into_iter();
+    let (token, call) = out
+        .find_map(|o| match o {
+            Out::ForwardedMessage(key, token, _, call) if key == instance => Some((token, call)),
+            _ => None,
+        })
+        .unwrap();
+    c.ok(Call::Switch {
+        feature: Feature::Agents,
+        on: false,
+        stop: false,
+    });
+    let (commit, _) = oneshot::channel();
+    let out = c.apply(Input::ForwardedMessage(token, call, instance, Ok(commit)));
+    assert!(!out.iter().any(|o| matches!(o, Out::Room(_))));
+    assert_eq!(reply(out, 9).unwrap_err().code, ErrorCode::Denied);
+    assert!(c.current().live.pending.is_empty());
+}
+
+#[test]
 fn a_phone_paste_requires_the_same_live_terminal_and_a_new_request_at_commit() {
     let mut c = with_engine("codex");
     c.ok(interact(Place::NewIn(P)));
@@ -455,7 +518,7 @@ fn a_phone_paste_requires_the_same_live_terminal_and_a_new_request_at_commit() {
     let prepare = |c: &mut Core| {
         let mut out = c.apply(phone(A)).into_iter();
         out.find_map(|o| match o {
-            Out::PhoneMessage(key, by, prompt, call) => {
+            Out::ForwardedMessage(key, by, prompt, call) => {
                 assert_eq!((key, by, prompt.text.as_str()), (instance, token, "m8"));
                 Some(call)
             }
@@ -465,7 +528,7 @@ fn a_phone_paste_requires_the_same_live_terminal_and_a_new_request_at_commit() {
     };
     let finish = |c: &mut Core, call, key| {
         let (commit, _) = oneshot::channel();
-        let out = c.apply(Input::PhoneMessage(token, call, key, Ok(commit)));
+        let out = c.apply(Input::ForwardedMessage(token, call, key, Ok(commit)));
         let pasted = out.iter().any(|o| matches!(o, Out::Room(_)));
         (pasted, reply(out, 8).map_err(|e| e.code))
     };

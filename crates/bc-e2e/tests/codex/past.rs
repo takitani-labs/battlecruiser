@@ -99,6 +99,7 @@ fn copy_session(linked: bool) {
     let account = row.config.account;
     for (n, answer) in [(1, "Hello there."), (2, "And again.")] {
         w.call(Call::Send {
+            by: None,
             thread,
             account,
             request: RequestId::new_v4(),
@@ -239,6 +240,7 @@ fn a_renamed_folder_is_recovered_automatically_and_forked_in_the_new_place() {
     assert_eq!(row.project, project.id);
 
     w.call(Call::Send {
+        by: None,
         thread,
         account: row.config.account,
         request: RequestId::new_v4(),

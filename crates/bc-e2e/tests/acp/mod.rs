@@ -120,6 +120,7 @@ fn every_agent_answers_and_goes_on_in_a_new_process() {
     let mut w = launch(&mut home);
     for (account, (thread, (agent, program, _))) in (1..).zip(threads.iter().zip(AGENTS)) {
         let again = Call::Send {
+            by: None,
             request: RequestId::new_v4(),
             thread: *thread,
             account: AccountId(account),

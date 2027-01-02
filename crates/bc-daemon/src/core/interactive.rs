@@ -8,7 +8,7 @@ pub struct Claim {
     pub homes: Vec<PathBuf>,
 }
 
-/// A prepared paste is discarded unless the core commits the phone's request.
+/// A prepared paste is discarded unless the core commits the sender's request.
 pub type Prepared = Result<oneshot::Sender<()>, CallError>;
 
 pub enum News {
@@ -303,7 +303,7 @@ impl Core {
 }
 
 impl Run {
-    pub(super) fn phone_blocked(&self, c: &Core, owner: Interactive) -> Option<CallError> {
+    pub(super) fn forwarding_blocked(&self, c: &Core, owner: Interactive) -> Option<CallError> {
         if c.next_program.is_some() || self.closing.is_some() {
             Some(error(ErrorCode::Stopping))
         } else if owner.detached || self.switched.is_some() {

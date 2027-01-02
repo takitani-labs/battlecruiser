@@ -374,6 +374,18 @@ fn calls() -> Vec<(Call, bool)> {
         ),
         (
             Call::Send {
+                by: Some(ThreadId(2)),
+                request,
+                thread,
+                account,
+                was: was.clone(),
+                prompt: prompt.clone(),
+            },
+            false,
+        ),
+        (
+            Call::Send {
+                by: None,
                 request,
                 thread,
                 account: AccountId(9),

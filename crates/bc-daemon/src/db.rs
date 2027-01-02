@@ -487,6 +487,17 @@ pub fn opens(db: &Connection, id: ThreadId) -> Result<bool> {
         .query_row([id.0], |r| r.get(0))
 }
 
+pub fn can_prompt(db: &Connection, by: ThreadId, to: ThreadId) -> Result<bool> {
+    if by == to || off(db)?.contains(&Feature::Agents) {
+        return Ok(false);
+    }
+    db.prepare_cached(
+        "SELECT EXISTS (SELECT 1 FROM threads a JOIN threads b ON a.project=b.project
+         WHERE a.id=?1 AND b.id=?2 AND a.closed IS NULL AND b.closed IS NULL)",
+    )?
+    .query_row([by.0, to.0], |r| r.get(0))
+}
+
 pub fn opened_by(db: &Connection, id: ThreadId) -> Result<Option<ThreadId>> {
     db.prepare_cached("SELECT opened_by FROM threads WHERE id=?")?
         .query_row([id.0], |r| Ok(r.get::<_, Option<i64>>(0)?.map(ThreadId)))

@@ -312,6 +312,7 @@ fn orderly_sigterm_cancels_a_blocked_stdin_write() {
     let mut t = w.open(T);
     w.fold(&mut t, |t| t.live.pending.is_empty());
     w.call(Call::Send {
+        by: None,
         request: RequestId::from_u128(2),
         thread: T,
         account: AccountId(1),

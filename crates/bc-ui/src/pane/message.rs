@@ -353,6 +353,7 @@ impl Draft {
         let was = last.unwrap_or(&self.stored).prompt.clone();
         Some(match place {
             Place::Thread(thread) => Call::Send {
+                by: None,
                 request,
                 thread,
                 account: config.account,

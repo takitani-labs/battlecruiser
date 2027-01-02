@@ -130,6 +130,7 @@ fn changed_in_another_window(cx: &mut TestAppContext) {
     assert_eq!(
         ui.next().1,
         Call::Send {
+            by: None,
             request,
             account: AccountId(2),
             thread: ONE,

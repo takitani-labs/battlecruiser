@@ -360,6 +360,7 @@ fn somebody_here_defers_and_flushes_relevant_alerts_once_when_leaving() {
     begin_turn(&mut c, t6, 15);
     assert!(pushes(c.apply(Input::Agent(t6, end()))).is_empty());
     c.ok(Call::Send {
+        by: None,
         request: req(16),
         thread: t6,
         account: A,

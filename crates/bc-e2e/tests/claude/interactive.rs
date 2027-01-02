@@ -1007,6 +1007,94 @@ exec sleep 60
 }
 
 #[test]
+fn agents_prompt_reaches_the_live_terminal_once_and_waits_for_its_answer() {
+    let script = r#"#!/bin/sh
+set -eu
+if [ "$BATTLECRUISER_THREAD" != 1 ]; then exec sleep 60; fi
+while [ "$1" != --session-id ]; do shift; done
+dir="$CLAUDE_CONFIG_DIR/projects/$(printf %s "$PWD" | tr -c 'a-zA-Z0-9' '-')"
+mkdir -p "$dir"
+file="$dir/$2.jsonl"
+stty raw -echo
+printf '\033[?2004hready'
+echo '{"type":"user","message":{"content":"first"}}' >> "$file"
+echo '{"type":"assistant","message":{"id":"one","content":[{"type":"text","text":"old answer"}],"stop_reason":"end_turn"}}' >> "$file"
+echo '{"type":"system","subtype":"turn_duration"}' >> "$file"
+head -c "$(wc -c < "$HOME/expected")" > "$HOME/typed"
+until [ -f "$HOME/echo" ]; do sleep 0.05; done
+cat "$HOME/echo" >> "$file"
+echo '{"type":"assistant","message":{"id":"two","content":[{"type":"text","text":"new answer"}],"stop_reason":"end_turn"}}' >> "$file"
+echo '{"type":"system","subtype":"turn_duration"}' >> "$file"
+head -c "$(wc -c < "$HOME/expected")" > "$HOME/unconfirmed"
+"#;
+    let (mut home, mut w, project) = prepared(script, false);
+    let text = "e ai\n\n(Sent by the agent of the thread \"Source\")";
+    let expected = format!("\x1b[200~{text}\x1b[201~\r");
+    home.write("expected", &expected);
+    w.call(interact(Place::NewIn(project)));
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| {
+        t.page.turns.first().is_some_and(|turn| turn.end.is_some())
+    });
+    let instance = t.live.interactive.unwrap().instance;
+    let Reply::Thread(source) = w.call(interact(Place::NewIn(project))) else {
+        panic!()
+    };
+    w.call(Call::Rename {
+        thread: source,
+        title: "Source".into(),
+    });
+    w.call(Call::SaveDraft {
+        place: Place::Thread(T),
+        was: Prompt::default(),
+        prompt: "keep".into(),
+    });
+    let prompt = |message: &str| {
+        let mut cmd = home.command();
+        cmd.env(home::THREAD_VAR, source.0.to_string())
+            .args(["agents", "prompt", "--wait", "1", message])
+            .stdout(std::process::Stdio::piped());
+        cmd.spawn().unwrap()
+    };
+    assert!(!prompt("/exit").wait().unwrap().success());
+    assert!(
+        home.read("log")
+            .contains("Use the computer to run terminal commands.")
+    );
+    let mut cli = prompt("e ai");
+    w.fold(&mut t, |t| !t.live.pending.is_empty());
+    assert_eq!(t.live.pending[0].prompt.text, text);
+    assert!(cli.try_wait().unwrap().is_none());
+    let record = json!({"type":"user","message":{"content":text}});
+    home.write("writing", &format!("{record}\n"));
+    fs::rename(home.path("writing"), home.path("echo")).unwrap();
+    until(WAIT, || cli.try_wait().unwrap());
+    let out = cli.wait_with_output().unwrap();
+    assert!(out.status.success(), "{}", home.read("log"));
+    let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(reply["answer"], "new answer");
+    let t = w.open(T);
+    assert_eq!(users(&t), ["first", text]);
+    assert_eq!(t.live.interactive.unwrap().instance, instance);
+    assert!(t.live.pending.is_empty());
+    assert_eq!(home.read("typed"), expected);
+    let mut lost = prompt("lost");
+    until(WAIT, || lost.try_wait().unwrap());
+    let refused = lost.wait_with_output().unwrap();
+    assert!(!refused.status.success());
+    assert!(refused.stdout.is_empty());
+    assert!(home.read("log").contains("did not confirm receipt"));
+    assert_eq!(home.read("unconfirmed"), expected.replace("e ai", "lost"));
+    assert_eq!(
+        w.call(Call::Draft {
+            place: Place::Thread(T)
+        }),
+        Reply::Draft("keep".into())
+    );
+    home.stop(false);
+}
+
+#[test]
 fn a_paired_phone_can_send_once_to_hybrid_without_access_to_the_terminal() {
     let script = r#"#!/bin/sh
 set -eu
@@ -1040,6 +1128,7 @@ exec sleep 60
     let pass = site.pair(&mut w);
     let mut phone = site.talk(&pass);
     let send = |n, text: &str| Call::Send {
+        by: None,
         request: RequestId::from_u128(n),
         thread: T,
         account: AccountId(1),

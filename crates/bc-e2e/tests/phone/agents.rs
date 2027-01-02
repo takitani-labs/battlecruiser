@@ -122,6 +122,7 @@ fn a_phone_answers_codex_and_stops_it_and_writes_to_it() {
         told.contains("backgroundTerminals/terminate").then_some(())
     });
     let send = Call::Send {
+        by: None,
         request: RequestId::from_u128(99),
         thread: second,
         account: AccountId(2),

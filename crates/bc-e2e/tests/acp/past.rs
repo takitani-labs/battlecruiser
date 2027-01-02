@@ -177,6 +177,7 @@ fn each_session_is_read_once_and_only_the_copy_gets_a_prompt_if_there_can_be_one
         };
         home.write(&format!("bin/{program}.fixture"), &scene);
         w.call(Call::Send {
+            by: None,
             thread,
             account: account.id,
             request: RequestId::new_v4(),

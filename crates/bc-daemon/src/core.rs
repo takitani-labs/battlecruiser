@@ -50,7 +50,7 @@ pub enum Input {
     Hello(Client, u32),
     Gone(Client),
     Call(Token, Call),
-    PhoneMessage(Token, Box<Call>, RequestId, interactive::Prepared),
+    ForwardedMessage(Token, Box<Call>, RequestId, interactive::Prepared),
     Accounts(Vec<Account>),
     /// The answer to a call that needed more than the database.
     Answer(Token, Result<Reply, CallError>),
@@ -157,7 +157,7 @@ pub enum Out {
     Drop(Client),
     Start(ThreadId, Start),
     Interact(ThreadId, RequestId, Start),
-    PhoneMessage(RequestId, Token, Prompt, Box<Call>),
+    ForwardedMessage(RequestId, Token, Prompt, Box<Call>),
     /// Go on with an agent of the daemon before this one.
     Take(ThreadId, agent::Left),
     Control(ThreadId, Control),
@@ -498,12 +498,12 @@ impl Core {
             )
             | Input::Made(..) => self.next.checked_add(1).map(ThreadId),
             Input::Call(_, call) => calls::thread(call),
-            Input::PhoneMessage(_, call, ..) => calls::thread(call),
+            Input::ForwardedMessage(_, call, ..) => calls::thread(call),
             _ => None,
         };
         let caller = match &input {
             Input::Call(_, Call::Watch) => None,
-            Input::Call(token, _) | Input::PhoneMessage(token, ..) => Some(*token),
+            Input::Call(token, _) | Input::ForwardedMessage(token, ..) => Some(*token),
             _ => None,
         };
         let before = target
@@ -610,7 +610,7 @@ impl Core {
                 result,
             } if !self.stopping => self.briefed(thread, turn, stage, suggestion_epoch, result)?,
             Input::Call(token, call) if self.accept(token) => self.call(token, call, None)?,
-            Input::PhoneMessage(token, call, instance, ready) if self.accept(token) => {
+            Input::ForwardedMessage(token, call, instance, ready) if self.accept(token) => {
                 // Recheck the request id, account and owner after the terminal's journal poll.
                 self.call(token, *call, Some((instance, ready)))?;
             }

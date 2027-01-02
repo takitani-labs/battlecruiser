@@ -94,6 +94,21 @@ impl Core {
             self.reply(token, Err(error(ErrorCode::Denied)));
             return Ok(());
         }
+        let from_agent = if let Call::Send {
+            by: Some(by),
+            thread,
+            prompt,
+            ..
+        } = &call
+        {
+            if !prompt.pictures.is_empty() || !db::can_prompt(&self.db, *by, *thread)? {
+                self.reply(token, Err(error(ErrorCode::Denied)));
+                return Ok(());
+            }
+            true
+        } else {
+            false
+        };
         if let Call::Start { request, was, .. }
         | Call::StartInteractive { request, was, .. }
         | Call::Send { request, was, .. } = &call
@@ -107,7 +122,9 @@ impl Core {
                 _ => (Place::Thread(id), Reply::Done),
             };
             // The window may have stored it again since then.
-            self.draft(token.0, place, was, Draft::default())?;
+            if !from_agent {
+                self.draft(token.0, place, was, Draft::default())?;
+            }
             self.reply(token, Ok(reply));
             return Ok(());
         }
@@ -179,15 +196,16 @@ impl Core {
                     result = Some(Err(error(ErrorCode::Denied)));
                     return Ok(());
                 }
-                let phone_send = c.is_phone(token.0) && matches!(call, Call::Send { .. });
+                let forwarded =
+                    from_agent || c.is_phone(token.0) && matches!(call, Call::Send { .. });
                 if let Some((instance, _)) = &prepared
-                    && (!phone_send || r.live.interactive.is_none_or(|o| o.instance != *instance))
+                    && (!forwarded || r.live.interactive.is_none_or(|o| o.instance != *instance))
                 {
                     result = Some(Err(error(ErrorCode::Gone)));
                     return Ok(());
                 }
                 if r.live.interactive.is_some()
-                    && !phone_send
+                    && !forwarded
                     && matches!(
                         call,
                         Call::Interact { .. }
@@ -228,13 +246,13 @@ impl Core {
                         return Ok(());
                     }
                     if let Some(owner) = r.live.interactive {
-                        if let Some(why) = r.phone_blocked(c, owner) {
+                        if let Some(why) = r.forwarding_blocked(c, owner) {
                             result = Some(Err(why));
                             return Ok(());
                         }
                         match prepared {
                             None => {
-                                c.out.push(Out::PhoneMessage(
+                                c.out.push(Out::ForwardedMessage(
                                     owner.instance,
                                     token,
                                     prompt.clone(),
@@ -261,7 +279,9 @@ impl Core {
                         prompt,
                         ..
                     } => {
-                        c.draft(token.0, Place::Thread(id), &was, Draft::default())?;
+                        if !from_agent {
+                            c.draft(token.0, Place::Thread(id), &was, Draft::default())?;
+                        }
                         r.send(c, token.0, request, prompt)?;
                     }
                     Call::Resume { .. } if !c.interrupted.contains(&id) => {

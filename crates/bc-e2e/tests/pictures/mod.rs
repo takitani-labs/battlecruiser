@@ -13,6 +13,7 @@ const JPEG: &str = "/9j/AA==";
 
 fn message(n: u128, prompt: &Prompt) -> Call {
     Call::Send {
+        by: None,
         thread: T,
         request: RequestId::from_u128(n),
         account: AccountId(1),

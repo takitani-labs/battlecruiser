@@ -680,6 +680,7 @@ fn a_thread_does_not_go_on_in_the_conversation_of_another_one() {
     // The next one is its own.
     c.apply(Input::Exit(other, crashed()));
     let again = Call::Send {
+        by: None,
         thread: other,
         account: B,
         request: req(3),
@@ -940,6 +941,7 @@ fn a_thread_of_version_two_goes_on() {
         let thread = ThreadId(id);
         assert_eq!(c.snapshot(thread).unwrap().live.sessions, sessions);
         let send = Call::Send {
+            by: None,
             thread,
             account: A,
             request: req(id as u128),

@@ -294,6 +294,7 @@ fn start_and_send_learn_once_per_request_and_respect_reply_choices() {
     assert!(!changed(&c.call_as(2, start)));
     assert_eq!(c.ok(list.clone()), Reply::QuickReplies(vec![]));
     let say = |n| Call::Send {
+        by: None,
         request: req(n),
         thread: T,
         account: A,

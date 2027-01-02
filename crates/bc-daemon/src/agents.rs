@@ -226,20 +226,26 @@ impl Daemon {
                     prompt: self.prompt(prompt)?,
                 };
                 let id = self.call(call)?["thread"].as_i64();
-                self.sent(id.context("The daemon opened no thread")?, options.wait)
+                self.sent(
+                    id.context("The daemon opened no thread")?,
+                    options.wait,
+                    None,
+                )
             }
             ("prompt", [thread, prompt @ ..]) => {
                 let id = self.thread(thread)?;
                 let account = self.threads[&id]["config"]["account"].as_i64();
+                let request = RequestId::new_v4();
                 let call = Call::Send {
-                    request: RequestId::new_v4(),
+                    by: Some(ThreadId(self.own)),
+                    request,
                     thread: ThreadId(id),
                     account: AccountId(account.context("The thread has no account")?),
                     was: Prompt::default(),
                     prompt: self.prompt(prompt)?,
                 };
                 self.call(call)?;
-                self.sent(id, options.wait)
+                self.sent(id, options.wait, Some(request))
             }
             ("answer", [thread, ask, words @ ..]) => {
                 let id = self.thread(thread)?;
@@ -255,11 +261,11 @@ impl Daemon {
                     ask: AskId(ask.parse().context("That is no id of an ask")?),
                     answer,
                 })?;
-                self.sent(id, options.wait)
+                self.sent(id, options.wait, None)
             }
             ("wait", [thread]) => {
                 let id = self.thread(thread)?;
-                self.sent(id, true)
+                self.sent(id, true, None)
             }
             ("read", [thread]) => {
                 let id = self.thread(thread)?;
@@ -417,7 +423,7 @@ impl Daemon {
         Ok(format!("{text}\n\n(Sent by the agent of the thread \"{title}\")").into())
     }
 
-    fn sent(&mut self, id: i64, wait: bool) -> Result<Value> {
+    fn sent(&mut self, id: i64, wait: bool, request: Option<RequestId>) -> Result<Value> {
         let thread = self
             .threads
             .get(&id)
@@ -425,14 +431,25 @@ impl Daemon {
         if !wait {
             return Ok(self.about(thread));
         }
+        let request = request.map(|id| id.to_string());
         loop {
             while self.threads[&id]["state"] == "working" {
                 self.next()?;
             }
             // A message that came at the very end of a turn begins the next one.
             let transcript = self.open(id)?;
-            let pending = transcript["live"]["pending"].as_array();
-            let waits = pending.is_some_and(|all| all.iter().any(|p| p["state"] == "waiting"));
+            let mut pending = transcript["live"]["pending"]
+                .as_array()
+                .into_iter()
+                .flatten();
+            if let Some(request) = &request
+                && pending
+                    .clone()
+                    .any(|p| p["request"] == *request && p["state"] != "waiting")
+            {
+                bail!("The agent did not confirm receipt. Check the thread before sending again.");
+            }
+            let waits = pending.any(|p| p["state"] == "waiting");
             if self.threads[&id]["state"] == "working" {
                 continue;
             }

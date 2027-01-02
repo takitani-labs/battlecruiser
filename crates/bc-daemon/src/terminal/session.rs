@@ -1027,7 +1027,7 @@ impl Session {
                 Some(command) = commands.recv() => {
                     // A question can open or close between journal polls.
                     if let Some(agent) = &mut self.agent
-                        && (matches!(command, Command::PhoneMessage(..))
+                        && (matches!(command, Command::ForwardedMessage(..))
                             || matches!(command, Command::Call(_, Call::Submit(_) | Call::DialogKey { .. }))
                                 && matches!(agent.journal, Journal::Claude(_)))
                     {
@@ -1184,7 +1184,7 @@ impl Session {
     async fn obey(&mut self, command: Command, terminals: &Terminals, id: ThreadId) {
         let (caller, call) = match command {
             Command::Call(caller, call) => (caller, call),
-            Command::PhoneMessage(prompt, ready) => {
+            Command::ForwardedMessage(prompt, ready) => {
                 let Some(agent) = &mut self.agent else { return };
                 let mode = self.emulator.mode();
                 if !self.input.is_empty()

@@ -342,6 +342,7 @@ fn a_send_and_a_text_only_prompt_keep_their_wire_format() {
     let message = ClientMsg::Call {
         id: 7,
         call: Call::Send {
+            by: None,
             request: RequestId::from_u128(1),
             thread: ThreadId(2),
             account: AccountId(3),

@@ -33,6 +33,7 @@ fn a_phone_follows_answers_and_sends_a_message_once() {
 
     // The message leaves, and the phone never hears what became of it.
     let send = Call::Send {
+        by: None,
         request: RequestId::from_u128(99),
         thread: T,
         account: AccountId(1),

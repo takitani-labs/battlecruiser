@@ -89,6 +89,7 @@ fn live(recording: &str) -> Seen {
                         approach: None,
                     },
                     Some(thread) => Call::Send {
+                        by: None,
                         request,
                         thread,
                         account: A,

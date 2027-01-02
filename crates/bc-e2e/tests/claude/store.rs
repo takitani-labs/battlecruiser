@@ -104,6 +104,7 @@ fn real_store_matches_fresh_snapshots_across_pages_and_a_reconnect(cx: &mut Test
         let text = n.to_string().repeat(1024 * 1024);
         said.push(text.clone());
         w.call(Call::Send {
+            by: None,
             thread: T,
             account: AccountId(1),
             request: RequestId::from_u128(n),
@@ -177,6 +178,7 @@ fn real_store_matches_fresh_snapshots_across_pages_and_a_reconnect(cx: &mut Test
     assert_eq!(load_all(&open[0], cx), 3);
     home.write(&format!("{SECOND}/fixture"), "background_command_wakes");
     w.call(Call::Send {
+        by: None,
         thread: second,
         account: AccountId(2),
         request: RequestId::new_v4(),

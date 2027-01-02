@@ -630,6 +630,7 @@ fn a_draft_is_replaced_only_by_a_window_that_knew_it() {
             let (request, was, prompt) = (req(n), was.into(), "m".into());
             match place {
                 Place::Thread(thread) => Call::Send {
+                    by: None,
                     request,
                     thread,
                     account: A,
