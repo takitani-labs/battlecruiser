@@ -255,17 +255,13 @@ impl Model {
         for n in turns {
             let turn = &page.turns[n];
             let before = items.partition_point(|i| i.id.0 < turn.id.0);
-            for item in &items[..before] {
-                self.item(item, &mut rows);
-            }
+            self.between(&items[..before], &mut rows);
             items = &items[before..];
             let end = items.iter().take_while(|i| i.turn == Some(turn.id)).count();
             self.turn(page, n, &items[..end], now, &mut rows);
             items = &items[end..];
         }
-        for item in items {
-            self.item(item, &mut rows);
-        }
+        self.between(items, &mut rows);
         rows
     }
 

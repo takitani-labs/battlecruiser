@@ -161,6 +161,81 @@ fn summaries_include_failures_and_all_kinds() {
     assert!(build(&mut m, &t).is_empty());
 }
 
+fn outside_runs(n: usize) -> Transcript {
+    let mut t = transcript(&"a".repeat(n));
+    for item in &mut t.page.items {
+        let Content::Tool(tool) = &mut item.content else {
+            unreachable!()
+        };
+        tool.label = "Agent: Check the samples".into();
+        tool.detail = "Claude".into();
+        tool.outside = Some(Outside {
+            engine: "claude".into(),
+            account: Some(AccountId(2)),
+            thread: None,
+        });
+    }
+    t
+}
+
+#[test]
+fn repeated_processes_fit_on_one_line_before_and_after_the_turn() {
+    let mut t = outside_runs(2000);
+    t.page.items[10].status = Status::Failed;
+    t.page.items[20].status = Status::Stopped;
+    t.page.items[1999].status = Status::Running;
+    let mut m = Model::default();
+    let live = build(&mut m, &t);
+    assert_eq!(kinds(&live), "g");
+    assert!(
+        matches!(&live[0].kind, Kind::Fold { label, detail, failed: 1 }
+        if label == "2,000 Claude runs, 1 running, 1 stopped" && detail == "Check the samples")
+    );
+
+    t.page.turns[0].end = Some(End {
+        at: 1000,
+        outcome: Outcome::Completed,
+    });
+    for i in &mut t.page.items[1000..] {
+        i.turn = None;
+    }
+    let after = build(&mut m, &t);
+    assert_eq!(kinds(&after), "wzg");
+    assert_eq!(after[2].key, Key::Group(ItemId(1002)));
+    m.unfold_around(&t.page, &t.page.items[1500]);
+    let expanded = build(&mut m, &t);
+    assert_eq!(expanded.len(), 1003);
+    assert_eq!(expanded[503].key, Key::Call(ItemId(1502)));
+    m.open.clear();
+    m.unfold_around(&t.page, &t.page.items[900]);
+    let earlier = build(&mut m, &t);
+    assert_eq!(earlier.len(), 1004);
+    assert_eq!(earlier[902].key, Key::Call(ItemId(902)));
+}
+
+#[test]
+fn only_consecutive_processes_of_the_same_agent_account_and_task_fold_together() {
+    let mut t = outside_runs(15);
+    for (i, item) in t.page.items.iter_mut().enumerate() {
+        let Content::Tool(tool) = &mut item.content else {
+            unreachable!()
+        };
+        let source = tool.outside.as_mut().unwrap();
+        match i {
+            0..3 => source.account = Some(AccountId(1)),
+            3..6 => source.engine = "other".into(),
+            6..9 => tool.label = "Another job".into(),
+            9..12 => source.thread = Some(ThreadId(5)),
+            12 => tool.outside = None,
+            _ => (),
+        }
+    }
+    let mut m = Model::default();
+    let rows = build(&mut m, &t);
+    assert_eq!(kinds(&rows), "gggcccccc");
+    assert_eq!(rows[2].key, Key::Group(ItemId(8)));
+}
+
 #[test]
 fn what_was_open_stays_open_until_closed() {
     for (following, open, kept) in [

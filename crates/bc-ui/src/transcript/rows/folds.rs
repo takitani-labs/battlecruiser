@@ -103,13 +103,15 @@ impl Model {
                 });
             }
         }
-        let mut rest = items.as_slice();
-        while let Some((item, tail)) = rest.split_first() {
+        let fold = foldable(&items, turn);
+        for group in groups(&items) {
+            let item = group[0];
             if regular_call(item) {
-                let n = 1 + tail.iter().take_while(|i| regular_call(i)).count();
-                let (group, next) = rest.split_at(n);
+                if self.runs(group, folded, rows) {
+                    continue;
+                }
                 let mut closed = false;
-                if !folded && n >= 3 && (turn.end.is_some() || !next.is_empty()) {
+                if !folded && fold(group) {
                     let key = Key::Group(item.id);
                     rows.push(Row {
                         key,
@@ -124,18 +126,14 @@ impl Model {
                         self.item(call, rows);
                     }
                 }
-                rest = next;
-            } else {
-                if !folded
-                    || answer == Some(item.id)
-                    || matches!(
-                        item.content,
-                        Content::User(_) | Content::Notice(_) | Content::Tool(_)
-                    )
-                {
-                    self.item(item, rows);
-                }
-                rest = tail;
+            } else if !folded
+                || answer == Some(item.id)
+                || matches!(
+                    item.content,
+                    Content::User(_) | Content::Notice(_) | Content::Tool(_)
+                )
+            {
+                self.item(item, rows);
             }
         }
         if let Some(end) = &turn.end {
@@ -154,6 +152,63 @@ impl Model {
             }
         }
         self.failure(page, n, all, now, rows);
+    }
+
+    /// A background command can keep starting agents after its turn ends.
+    pub(super) fn between(&self, items: &[Item], rows: &mut Vec<Row>) {
+        if items.is_empty() {
+            return;
+        }
+        let items: Vec<_> = items.iter().collect();
+        for group in groups(&items) {
+            if !self.runs(group, false, rows) {
+                for item in group {
+                    self.item(item, rows);
+                }
+            }
+        }
+    }
+
+    fn runs(&self, group: &[&Item], folded: bool, rows: &mut Vec<Row>) -> bool {
+        if group.len() < 3 || self.alone {
+            return false;
+        }
+        let Some((_, title, agent)) = outside(group[0]) else {
+            return false;
+        };
+        let count_status = |status| group.iter().filter(|i| i.status == status).count();
+        let running = count_status(Status::Running);
+        if folded && running == 0 {
+            return true;
+        }
+        let mut label = format!("{} {agent} runs", count(group.len() as u64));
+        for (n, state) in [
+            (running, "running"),
+            (count_status(Status::Stopped), "stopped"),
+        ] {
+            if n > 0 {
+                label.push_str(&format!(", {} {state}", count(n as u64)));
+            }
+        }
+        let key = Key::Group(group[0].id);
+        rows.push(Row {
+            key,
+            kind: Kind::Fold {
+                label: label.into(),
+                detail: title
+                    .strip_prefix("Agent: ")
+                    .unwrap_or(title)
+                    .to_owned()
+                    .into(),
+                failed: count_status(Status::Failed),
+            },
+        });
+        if self.open.contains(&key) {
+            for item in group {
+                self.item(item, rows);
+            }
+        }
+        true
     }
 
     /// Why a turn failed, which is always in sight.
@@ -263,6 +318,29 @@ fn agent(item: &Item) -> bool {
     matches!(&item.content, Content::Tool(tool) if tool.kind == ToolKind::Agent)
 }
 
+fn outside(item: &Item) -> Option<(&Outside, &str, &str)> {
+    let Content::Tool(tool) = &item.content else {
+        return None;
+    };
+    let source = tool.outside.as_ref()?;
+    (tool.kind == ToolKind::Agent && source.thread.is_none()).then_some((
+        source,
+        &tool.label,
+        &tool.detail,
+    ))
+}
+
+fn groups<'a>(items: &'a [&'a Item]) -> impl Iterator<Item = &'a [&'a Item]> {
+    items.chunk_by(|a, b| regular_call(a) && regular_call(b) && outside(a) == outside(b))
+}
+
+/// Ordinary calls at the live end stay visible even if a batch of agents starts after them.
+fn foldable(items: &[&Item], turn: &Turn) -> impl Fn(&[&Item]) -> bool + use<> {
+    let ended = turn.end.is_some();
+    let last = items.iter().rfind(|i| !regular_call(i)).map(|i| i.id);
+    move |calls| calls.len() >= 3 && (ended || last.is_some_and(|id| calls[0].id < id))
+}
+
 fn summary(group: &[&Item]) -> Kind {
     let mut counts = [0u64; 8];
     for item in group {
@@ -319,15 +397,21 @@ impl Model {
     }
 
     pub fn unfold_around(&mut self, page: &Page, item: &Item) {
-        let Some(turn) = item.turn else {
-            return;
-        };
-        self.open.insert(Key::Work(turn));
-        let items = page.items.iter().filter(|i| i.turn == Some(turn));
-        let items: Vec<_> = items.filter(|i| !empty(i)).collect();
-        let mut groups = items.split(|i| !regular_call(i));
-        if let Some(group) = groups.find(|calls| calls.iter().any(|i| i.id == item.id)) {
-            self.open.insert(Key::Group(group[0].id));
+        if let Some(turn) = item.turn {
+            self.open.insert(Key::Work(turn));
+        }
+        if regular_call(item) {
+            let end = page.items.partition_point(|i| i.id <= item.id);
+            let first = page.items[..end]
+                .iter()
+                .rev()
+                .take_while(|i| i.turn == item.turn)
+                .filter(|i| item.turn.is_none() || !empty(i))
+                .take_while(|i| regular_call(i) && outside(i) == outside(item))
+                .last();
+            if let Some(first) = first {
+                self.open.insert(Key::Group(first.id));
+            }
         }
     }
 
@@ -374,15 +458,13 @@ impl Model {
             {
                 keep.push(work);
             }
-            for calls in items.split(|i| !regular_call(i)) {
+            let fold = foldable(&items, turn);
+            for calls in groups(&items).filter(|calls| regular_call(calls[0])) {
                 let background = turn.end.is_some() && calls.iter().any(finished);
                 if background {
                     keep.push(work);
                 }
-                if calls.len() < 3
-                    || (turn.end.is_none()
-                        && calls.last().map(|i| i.id) == items.last().map(|i| i.id))
-                {
+                if !fold(calls) {
                     continue;
                 }
                 let key = Key::Group(calls[0].id);

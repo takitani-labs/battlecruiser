@@ -173,6 +173,38 @@ fn it_finds_what_is_folded_and_what_is_not_loaded(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_match_opens_the_runs_that_arrived_after_the_answer(cx: &mut TestAppContext) {
+    let mut t = ended("Ready.");
+    for id in 12..15 {
+        let mut run = runs(id, TURN.0, "Claude");
+        run.turn = None;
+        let Content::Tool(tool) = &mut run.content else {
+            unreachable!()
+        };
+        tool.kind = ToolKind::Agent;
+        tool.label = "Agent: Grade samples".into();
+        tool.outside = Some(Outside {
+            engine: "claude".into(),
+            account: Some(AccountId(1)),
+            thread: None,
+        });
+        t.page.items.push(run);
+    }
+    let (f, cx) = setup(cx, t);
+    let group = Key::Group(ItemId(12));
+    assert!(f.view.read_with(cx, |v, _| v.index(group).is_some()));
+    f.find("samples", cx);
+    for id in 12..15 {
+        if id != 12 {
+            cx.simulate_keystrokes("enter");
+        }
+        assert_eq!(f.here(cx).0, Key::Call(ItemId(id)));
+    }
+    f.is_said("3 of 3", cx);
+    assert!(f.sent.is_empty());
+}
+
+#[gpui::test]
 fn what_a_call_brought_is_found_while_it_is_open(cx: &mut TestAppContext) {
     let mut t = data("");
     t.page.items[0] = call();
