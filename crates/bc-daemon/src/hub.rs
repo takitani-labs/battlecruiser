@@ -446,6 +446,15 @@ impl Hub {
                     self.blocking(move || Some(Input::Interactive(id, instance, news)));
                 }
             }
+            Out::PhoneMessage(instance, token, prompt, call) => {
+                let ready = self.terminals.phone_message(instance, prompt);
+                let tx = self.tx.clone();
+                self.rt.spawn(async move {
+                    let result = ready.await.unwrap_or_else(|_| Err(error(ErrorCode::Gone)));
+                    let input = Input::PhoneMessage(token, call, instance, result);
+                    let _ = tx.send(input.into()).await;
+                });
+            }
             Out::Start(id, start) => self.agent(id, |known, commands, hub| {
                 agent::run(known, id, start, commands, hub)
             }),

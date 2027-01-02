@@ -8,6 +8,9 @@ pub struct Claim {
     pub homes: Vec<PathBuf>,
 }
 
+/// A prepared paste is discarded unless the core commits the phone's request.
+pub type Prepared = Result<oneshot::Sender<()>, CallError>;
+
 pub enum News {
     Switched(Option<Claim>),
     Ready,
@@ -144,7 +147,9 @@ impl Core {
                     }
                 }
                 News::CheckQueue(reply) => {
-                    let count = if owner.is_some_and(|o| o.recorded && !o.detached) {
+                    // A restored CLI may have a saved session but no new records yet.
+                    let saved = r.turn.is_none() && r.live.sessions.contains(&r.row.config.account);
+                    let count = if owner.is_some_and(|o| !o.detached && (o.recorded || saved)) {
                         r.check_queue(c)?
                     } else {
                         0
@@ -162,9 +167,6 @@ impl Core {
                         && owner.is_some_and(|o| !o.detached)
                     {
                         // The CLI already owns this input. Track it until the journal echoes it.
-                        if r.waiting().next().is_none() {
-                            r.terminal_followups = true;
-                        }
                         r.send(c, client, RequestId::new_v4(), prompt)?;
                     }
                 }
@@ -301,6 +303,29 @@ impl Core {
 }
 
 impl Run {
+    pub(super) fn phone_blocked(&self, c: &Core, owner: Interactive) -> Option<CallError> {
+        if c.next_program.is_some() || self.closing.is_some() {
+            Some(error(ErrorCode::Stopping))
+        } else if owner.detached || self.switched.is_some() {
+            Some(busy(
+                "The session changed. Check the agent terminal on the computer.",
+            ))
+        } else if owner.prompt.is_some() {
+            Some(busy(
+                "Answer the agent's request on the computer before sending a message.",
+            ))
+        } else if self.process != Process::Interactive
+            || !owner.ready
+            || !self.live.sessions.contains(&self.row.config.account)
+        {
+            Some(busy(
+                "Wait for the agent to save this session before sending a message.",
+            ))
+        } else {
+            None
+        }
+    }
+
     fn can_restart(&self, c: &Core, account: AccountId) -> Sql<Result<(), CallError>> {
         if self.closing.is_some()
             || self.working()

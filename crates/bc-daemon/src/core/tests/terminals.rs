@@ -432,6 +432,75 @@ fn a_terminal_requires_the_account_that_saved_the_session() {
 }
 
 #[test]
+fn a_phone_paste_requires_the_same_live_terminal_and_a_new_request_at_commit() {
+    let mut c = with_engine("codex");
+    c.ok(interact(Place::NewIn(P)));
+    c.clients.entry(2).or_default().phone = Some(PhoneId(2));
+    let token = Token(2, 8);
+    let instance = c.current().live.interactive.unwrap().instance;
+    let news = |event| Input::Interactive(T, instance, event);
+    c.apply(news(News::Ready));
+    let phone = |account| Input::Call(token, send(8, account));
+    assert_eq!(
+        reply(c.apply(phone(A)), 8).unwrap_err().code,
+        ErrorCode::Busy
+    );
+    c.apply(news(News::Records(vec![Event::Session(
+        req(42).to_string(),
+    )])));
+    assert_eq!(
+        reply(c.apply(phone(B)), 8).unwrap_err().code,
+        ErrorCode::OtherAccount
+    );
+    let prepare = |c: &mut Core| {
+        let mut out = c.apply(phone(A)).into_iter();
+        out.find_map(|o| match o {
+            Out::PhoneMessage(key, by, prompt, call) => {
+                assert_eq!((key, by, prompt.text.as_str()), (instance, token, "m8"));
+                Some(call)
+            }
+            _ => None,
+        })
+        .unwrap()
+    };
+    let finish = |c: &mut Core, call, key| {
+        let (commit, _) = oneshot::channel();
+        let out = c.apply(Input::PhoneMessage(token, call, key, Ok(commit)));
+        let pasted = out.iter().any(|o| matches!(o, Out::Room(_)));
+        (pasted, reply(out, 8).map_err(|e| e.code))
+    };
+    let stale = prepare(&mut c);
+    assert_eq!(
+        finish(&mut c, stale, req(999)),
+        (false, Err(ErrorCode::Gone))
+    );
+    let late = prepare(&mut c);
+    c.apply(news(News::Prompt(Some(terminal::PromptKind::Permission))));
+    assert_eq!(
+        finish(&mut c, late, instance),
+        (false, Err(ErrorCode::Busy))
+    );
+    assert!(c.current().live.pending.is_empty());
+    c.apply(news(News::Prompt(None)));
+    let first = prepare(&mut c);
+    let retry = prepare(&mut c);
+    assert_eq!(finish(&mut c, first, instance), (true, Ok(Reply::Done)));
+    assert_eq!(finish(&mut c, retry, instance), (false, Ok(Reply::Done)));
+    assert_eq!(c.current().live.pending.len(), 1);
+    assert!(c.current().page.turns.is_empty());
+    let (tx, mut rx) = oneshot::channel();
+    c.apply(news(News::CheckQueue(tx)));
+    assert_eq!(rx.try_recv().unwrap(), 1);
+    assert_eq!(c.current().live.pending[0].state, PendingState::Unsure);
+    c.apply(news(News::Detached));
+    let another = Input::Call(token, send(9, A));
+    assert_eq!(
+        reply(c.apply(another), 8).unwrap_err().code,
+        ErrorCode::Busy
+    );
+}
+
+#[test]
 fn a_handoff_excludes_all_senders_even_while_native_is_retiring() {
     let mut c = claude();
     c.ok(start());

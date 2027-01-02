@@ -45,13 +45,19 @@ impl Run {
         self.row.returned = c.now;
         self.row.closed = None;
         self.row.snoozed = None;
+        if self.process == Process::Interactive && self.begun && self.waiting().next().is_none() {
+            self.terminal_followups = true;
+        }
         self.live.pending.push(Pending {
             request,
             prompt: prompt.clone(),
             state,
         });
         self.changed();
-        self.open(c, false)?;
+        // A running CLI starts its next turn when the session record arrives.
+        if self.process != Process::Interactive {
+            self.open(c, false)?;
+        }
         match self.process {
             Process::Up if self.sent_to_agent(request) => self.tell(
                 c,

@@ -131,7 +131,7 @@ pub(super) struct Follow {
 }
 
 // A key can reach the process well before the first record of its turn.
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct InputState {
     submitted: u32,
     draft: bool,
@@ -142,6 +142,15 @@ struct InputState {
     confirmation: bool,
     #[serde(skip)]
     warned: Option<(Client, Option<bc_proto::AccountId>)>,
+}
+
+struct Paste {
+    bytes: Vec<u8>,
+    recorded: bool,
+    keys: InputState,
+    told: Option<Attached>,
+    attached: Option<Attached>,
+    hint: bool,
 }
 
 impl InputState {
@@ -261,6 +270,17 @@ impl Follow {
         terminals: &Terminals,
         id: ThreadId,
     ) -> Result<(Vec<u8>, bool), CallError> {
+        let paste = self.prepare(written, mode, terminals, id)?;
+        Ok(self.accept(paste))
+    }
+
+    fn prepare(
+        &self,
+        written: Prompt,
+        mode: TermMode,
+        terminals: &Terminals,
+        id: ThreadId,
+    ) -> Result<Paste, CallError> {
         let told = (self.opens)
             .then(|| crate::skills::told_in(&terminals.home, id, &written.text))
             .flatten();
@@ -312,15 +332,13 @@ impl Follow {
         } else {
             None
         };
+        let mut keys = self.keys.clone();
+        let mut words = None;
+        let mut attached = None;
         let mut bytes = if prompt.pictures.is_empty() && hint.is_none() {
-            if self.keys.submitted == 0 {
-                self.attached = None;
-            }
-            if told.is_some() {
-                self.told.push(Attached::words(&prompt.text, written));
-            }
+            words = told.map(|_| Attached::words(&prompt.text, written));
             let paste = KeyInput::Paste(prompt.text);
-            self.keys.typed(&paste);
+            keys.typed(&paste);
             keys::bytes(paste, mode)
         } else {
             let (sent, bytes) = Attached::prepare(
@@ -333,20 +351,36 @@ impl Follow {
             if bytes.len() > MAX_UNREAD {
                 return Err(busy("The message and picture paths must fit in 1 MB."));
             }
-            self.attached = Some(sent.of(written));
-            self.checks_hint_sent |= hint.is_some();
-            self.keys.draft = true;
-            self.keys.command = false;
-            self.keys.confirmation = false;
+            attached = Some(sent.of(written));
+            keys.draft = true;
+            keys.command = false;
+            keys.confirmation = false;
             bytes
         };
-        self.hybrid_prompt = true;
-        self.keys.typed(&KeyInput::Key {
+        keys.typed(&KeyInput::Key {
             key: Key::Enter,
             mods: Default::default(),
         });
         bytes.push(b'\r');
-        Ok((bytes, recorded))
+        Ok(Paste {
+            bytes,
+            recorded,
+            keys,
+            told: words,
+            attached,
+            hint: hint.is_some(),
+        })
+    }
+
+    fn accept(&mut self, paste: Paste) -> (Vec<u8>, bool) {
+        if self.keys.submitted == 0 || paste.attached.is_some() {
+            self.attached = paste.attached;
+        }
+        self.told.extend(paste.told);
+        self.checks_hint_sent |= paste.hint;
+        self.keys = paste.keys;
+        self.hybrid_prompt = true;
+        (paste.bytes, paste.recorded)
     }
 
     // A detached terminal can move on to yet another running session.
@@ -992,9 +1026,10 @@ impl Session {
                 biased;
                 Some(command) = commands.recv() => {
                     // A question can open or close between journal polls.
-                    if matches!(command, Command::Call(_, Call::Submit(_) | Call::DialogKey { .. }))
-                        && let Some(agent) = &mut self.agent
-                        && matches!(agent.journal, Journal::Claude(_))
+                    if let Some(agent) = &mut self.agent
+                        && (matches!(command, Command::PhoneMessage(..))
+                            || matches!(command, Command::Call(_, Call::Submit(_) | Call::DialogKey { .. }))
+                                && matches!(agent.journal, Journal::Claude(_)))
                     {
                         agent.read(terminals, id, shell.process.id(), false).await;
                         if question != agent.question {
@@ -1149,6 +1184,45 @@ impl Session {
     async fn obey(&mut self, command: Command, terminals: &Terminals, id: ThreadId) {
         let (caller, call) = match command {
             Command::Call(caller, call) => (caller, call),
+            Command::PhoneMessage(prompt, ready) => {
+                let Some(agent) = &mut self.agent else { return };
+                let mode = self.emulator.mode();
+                if !self.input.is_empty()
+                    || agent.first.is_some()
+                    || agent.fresh
+                    || agent.behind
+                    || agent.journal.unfinished()
+                    || !mode.contains(TermMode::BRACKETED_PASTE)
+                {
+                    let _ = ready.send(Err(busy("Wait for the agent terminal to be ready.")));
+                    return;
+                }
+                if agent.keys.uncertain || agent.keys.draft {
+                    let _ = ready.send(Err(busy(
+                        "Check the unfinished input on the computer before sending a message.",
+                    )));
+                    return;
+                }
+                if prompt.text.trim_start().starts_with(['/', '!']) {
+                    let _ = ready.send(Err(busy("Use the computer to run terminal commands.")));
+                    return;
+                }
+                let paste = match agent.prepare(prompt, mode, terminals, id) {
+                    Ok(paste) => paste,
+                    Err(why) => {
+                        let _ = ready.send(Err(why));
+                        return;
+                    }
+                };
+                // Keep the terminal at this prompt until the request id is durable.
+                let (commit, committed) = tokio::sync::oneshot::channel();
+                if ready.send(Ok(commit)).is_ok() && committed.await.is_ok() {
+                    self.used = true;
+                    self.input.extend(agent.accept(paste).0);
+                    agent.check_queue = Some(Instant::now() + FIRST_TIMEOUT);
+                }
+                return;
+            }
             Command::Native(caller) => {
                 self.returning = Some(Departure::Native(caller));
                 return;

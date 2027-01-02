@@ -84,7 +84,12 @@ impl Core {
             && db::account(&self.db, config.account)?.is_some_and(|a| a.engine == "codex"))
     }
 
-    pub(super) fn call(&mut self, token: Token, call: Call) -> Sql<()> {
+    pub(super) fn call(
+        &mut self,
+        token: Token,
+        call: Call,
+        prepared: Option<(RequestId, interactive::Prepared)>,
+    ) -> Sql<()> {
         if self.is_phone(token.0) && self.goes_inside(&call)? {
             self.reply(token, Err(error(ErrorCode::Denied)));
             return Ok(());
@@ -174,7 +179,15 @@ impl Core {
                     result = Some(Err(error(ErrorCode::Denied)));
                     return Ok(());
                 }
+                let phone_send = c.is_phone(token.0) && matches!(call, Call::Send { .. });
+                if let Some((instance, _)) = &prepared
+                    && (!phone_send || r.live.interactive.is_none_or(|o| o.instance != *instance))
+                {
+                    result = Some(Err(error(ErrorCode::Gone)));
+                    return Ok(());
+                }
                 if r.live.interactive.is_some()
+                    && !phone_send
                     && matches!(
                         call,
                         Call::Interact { .. }
@@ -200,25 +213,56 @@ impl Core {
                     )));
                     return Ok(());
                 }
+                if let Call::Send {
+                    account,
+                    ref prompt,
+                    ..
+                } = call
+                {
+                    if account != r.row.config.account {
+                        result = Some(Err(error(ErrorCode::OtherAccount)));
+                        return Ok(());
+                    }
+                    if let Some(why) = r.has_no_account(c)? {
+                        result = Some(Err(why));
+                        return Ok(());
+                    }
+                    if let Some(owner) = r.live.interactive {
+                        if let Some(why) = r.phone_blocked(c, owner) {
+                            result = Some(Err(why));
+                            return Ok(());
+                        }
+                        match prepared {
+                            None => {
+                                c.out.push(Out::PhoneMessage(
+                                    owner.instance,
+                                    token,
+                                    prompt.clone(),
+                                    Box::new(call),
+                                ));
+                                result = None;
+                                return Ok(());
+                            }
+                            Some((_, Err(why))) => {
+                                result = Some(Err(why));
+                                return Ok(());
+                            }
+                            Some((_, Ok(commit))) => c.out.push(Out::Room(commit)),
+                        }
+                    }
+                }
                 match call {
                     Call::Interact { config, .. } => {
                         result = Some(r.interact(c, &config)?);
                     }
                     Call::Send {
                         request,
-                        account,
                         was,
                         prompt,
                         ..
                     } => {
-                        if account != r.row.config.account {
-                            result = Some(Err(error(ErrorCode::OtherAccount)));
-                        } else if let Some(why) = r.has_no_account(c)? {
-                            result = Some(Err(why));
-                        } else {
-                            c.draft(token.0, Place::Thread(id), &was, Draft::default())?;
-                            r.send(c, token.0, request, prompt)?;
-                        }
+                        c.draft(token.0, Place::Thread(id), &was, Draft::default())?;
+                        r.send(c, token.0, request, prompt)?;
                     }
                     Call::Resume { .. } if !c.interrupted.contains(&id) => {
                         result = Some(Err(error(ErrorCode::Gone)));

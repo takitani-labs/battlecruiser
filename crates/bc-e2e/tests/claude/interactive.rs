@@ -55,7 +55,10 @@ fn setup(script: &str, worktree: bool) -> (Home, Window) {
 }
 
 fn prepared(script: &str, worktree: bool) -> (Home, Window, ProjectId) {
-    let mut home = accounts("", "");
+    prepared_in(accounts("", ""), script, worktree)
+}
+
+fn prepared_in(mut home: Home, script: &str, worktree: bool) -> (Home, Window, ProjectId) {
     fs::create_dir_all(home.path(".local/bin")).unwrap();
     executable(
         &home,
@@ -1001,6 +1004,108 @@ exec sleep 60
             .contains(&format!("--resume {NATIVE_ID} "))
     );
     home.stop(true);
+}
+
+#[test]
+fn a_paired_phone_can_send_once_to_hybrid_without_access_to_the_terminal() {
+    let script = r#"#!/bin/sh
+set -eu
+while [ "$1" != --session-id ]; do shift; done
+dir="$CLAUDE_CONFIG_DIR/projects/$(printf %s "$PWD" | tr -c 'a-zA-Z0-9' '-')"
+mkdir -p "$dir"
+file="$dir/$2.jsonl"
+stty raw -echo
+printf '\033[?2004hready'
+echo '{"type":"user","message":{"content":"first"}}' >> "$file"
+echo '{"type":"assistant","message":{"id":"one","content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"}}' >> "$file"
+echo '{"type":"system","subtype":"turn_duration"}' >> "$file"
+head -c17 > "$HOME/typed"
+until [ -f "$HOME/echo" ]; do sleep 0.05; done
+echo '{"type":"user","message":{"content":"e ai"}}' >> "$file"
+head -c17 > "$HOME/more"
+echo '{"type":"user","message":{"content":"more"}}' >> "$file"
+echo '{"type":"assistant","message":{"id":"ask","content":[{"type":"tool_use","id":"q","name":"AskUserQuestion","input":{"questions":[{"header":"Color","question":"Which color?","options":[{"label":"Red"},{"label":"Blue"}]}]}}],"stop_reason":"tool_use"}}' >> "$file"
+exec sleep 60
+"#;
+    let mut home = accounts("", "");
+    home.tailscale = Some(crate::phone::fake::Tailscale::start());
+    let (mut home, mut w, project) = prepared_in(home, script, false);
+    w.call(interact(Place::NewIn(project)));
+    let mut t = w.open(T);
+    w.fold(&mut t, |t| {
+        t.page.turns.first().is_some_and(|turn| turn.end.is_some())
+    });
+    let instance = t.live.interactive.unwrap().instance;
+    let site = crate::phone::Site::open(&mut w);
+    let pass = site.pair(&mut w);
+    let mut phone = site.talk(&pass);
+    let send = |n, text: &str| Call::Send {
+        request: RequestId::from_u128(n),
+        thread: T,
+        account: AccountId(1),
+        was: text.into(),
+        prompt: text.into(),
+    };
+    let save = |text: &str| Call::SaveDraft {
+        place: Place::Thread(T),
+        was: Prompt::default(),
+        prompt: text.into(),
+    };
+    let draft = Call::Draft {
+        place: Place::Thread(T),
+    };
+    let terminal = Call::AgentTerminal {
+        instance,
+        call: Pty::Show(SIZE),
+    };
+    assert_eq!(phone.result(terminal).unwrap_err().code, ErrorCode::Denied);
+    assert_eq!(
+        w.result(send(1, "desktop")).unwrap_err().code,
+        ErrorCode::Busy
+    );
+    assert_eq!(phone.call(save("e ai")), Reply::Done);
+    for text in [" /exit", "!pwd", "x\u{1b}[201~"] {
+        assert_eq!(
+            phone.result(send(2, text)).unwrap_err().code,
+            ErrorCode::Busy
+        );
+    }
+    assert_eq!(phone.call(draft.clone()), Reply::Draft("e ai".into()));
+    assert!(phone.open(T).live.pending.is_empty());
+
+    // Lose the reply, then retry before and after the session record.
+    let first = send(3, "e ai");
+    phone.say(&ClientMsg::Call {
+        id: 1000,
+        call: first.clone(),
+    });
+    drop(phone);
+    let mut phone = site.talk(&pass);
+    assert_eq!(phone.call(first.clone()), Reply::Done);
+    assert_eq!(phone.call(draft.clone()), Reply::Draft(Draft::default()));
+    let mut seen = phone.open(T);
+    assert_eq!(seen.live.pending.len(), 1);
+    assert_eq!(seen.live.activity, Activity::Resting);
+    assert_eq!(seen.page.turns.len(), 1);
+    home.write("echo", "");
+    phone.fold(&mut seen, |t| t.live.pending.is_empty());
+    assert_eq!(users(&seen), ["first", "e ai"]);
+    assert_eq!(phone.call(first), Reply::Done);
+    assert_eq!(phone.call(send(4, "more")), Reply::Done);
+    w.fold(&mut t, |t| {
+        t.live.interactive.is_some_and(|o| o.prompt.is_some())
+    });
+    assert_eq!(users(&t), ["first", "e ai", "more"]);
+    assert_eq!(home.read("typed"), "\x1b[200~e ai\x1b[201~\r");
+    assert_eq!(home.read("more"), "\x1b[200~more\x1b[201~\r");
+    assert_eq!(phone.call(save("keep")), Reply::Done);
+    assert_eq!(
+        phone.result(send(5, "keep")).unwrap_err().code,
+        ErrorCode::Busy
+    );
+    assert_eq!(phone.call(draft), Reply::Draft("keep".into()));
+    assert!(phone.open(T).live.pending.is_empty());
+    home.stop(false);
 }
 
 #[test]

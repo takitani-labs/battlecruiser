@@ -10,6 +10,7 @@ mod shell;
 #[cfg(unix)]
 mod tests;
 
+use crate::core::interactive::Prepared;
 use crate::core::{Client, Input, Start, Token, error};
 use crate::handover::{Fd, base64};
 use crate::hub::{InUse, Sender};
@@ -111,6 +112,7 @@ type Commands = UnboundedReceiver<Command>;
 
 enum Command {
     Call(Caller, Call),
+    PhoneMessage(bc_proto::Prompt, oneshot::Sender<Prepared>),
     Native(Caller),
     CloseAgent(bool),
     /// The client is gone.
@@ -308,6 +310,18 @@ impl Terminals {
         }
     }
 
+    pub fn phone_message(
+        &self,
+        instance: RequestId,
+        prompt: bc_proto::Prompt,
+    ) -> oneshot::Receiver<Prepared> {
+        let (send, ready) = oneshot::channel();
+        if let Some((_, tell)) = self.lock().agents.get(&instance) {
+            let _ = tell.send(Command::PhoneMessage(prompt, send));
+        }
+        ready
+    }
+
     pub fn agent_call(&self, caller: Caller, instance: RequestId, call: Call) {
         if matches!(call, Call::Open(_) | Call::End) {
             return caller.reply(Err(error(ErrorCode::Denied)));
@@ -443,8 +457,11 @@ impl Terminals {
                 Command::Call(caller, call) => inner.tell(caller, thread, call),
                 Command::Leave(client) => inner.leave(client),
                 Command::End => inner.end(&[thread]),
-                Command::Stop | Command::HandOver | Command::Native(_) | Command::CloseAgent(_) => {
-                }
+                Command::Stop
+                | Command::HandOver
+                | Command::Native(_)
+                | Command::CloseAgent(_)
+                | Command::PhoneMessage(..) => {}
             }
         }
     }
