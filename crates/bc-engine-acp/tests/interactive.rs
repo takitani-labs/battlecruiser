@@ -94,6 +94,7 @@ fn pid() -> i32 {
     std::process::id() as i32
 }
 
+#[track_caller]
 fn poll(journal: &mut Journal, last: bool) -> Vec<Event> {
     let mut events = vec![];
     while journal
@@ -751,6 +752,24 @@ fn antigravity_waits_for_the_owned_conversation_and_completed_steps() {
     let _read = File::open(&lock).unwrap();
     assert!(poll(&mut journal, false).is_empty());
     let holder = hold(&lock);
+    // A tmpfs timestamp can lag the wall clock. Test both sides of the cutoff explicitly.
+    let created = path
+        .metadata()
+        .unwrap()
+        .created()
+        .unwrap()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let mut saved = serde_json::to_value(&journal).unwrap();
+    saved["started"] = json!(created + 1);
+    let mut stale: Journal = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(
+        stale.drain(pid(), false, |_| panic!()).unwrap_err().kind(),
+        std::io::ErrorKind::InvalidData
+    );
+    saved["started"] = json!(created);
+    journal = serde_json::from_value(saved).unwrap();
     let mut events = poll(&mut journal, false);
     assert!(!journal.retry_antigravity_start(pid()));
     assert!(journal.unfinished());
