@@ -706,7 +706,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "bc-daemon"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -742,7 +742,7 @@ dependencies = [
 
 [[package]]
 name = "bc-e2e"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -767,7 +767,7 @@ dependencies = [
 
 [[package]]
 name = "bc-engine"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "bc-proto",
  "chrono",
@@ -781,7 +781,7 @@ dependencies = [
 
 [[package]]
 name = "bc-engine-acp"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "bc-engine",
  "bc-proto",
@@ -795,7 +795,7 @@ dependencies = [
 
 [[package]]
 name = "bc-engine-claude"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "bc-engine",
  "bc-proto",
@@ -807,7 +807,7 @@ dependencies = [
 
 [[package]]
 name = "bc-engine-codex"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "bc-engine",
  "bc-proto",
@@ -821,7 +821,7 @@ dependencies = [
 
 [[package]]
 name = "bc-proto"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -831,7 +831,7 @@ dependencies = [
 
 [[package]]
 name = "bc-ui"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "ashpd",
  "base64 0.22.1",
@@ -8886,7 +8886,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "bc-proto",
