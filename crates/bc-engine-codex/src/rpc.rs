@@ -12,6 +12,8 @@ pub(crate) enum Sent {
     Models,
     Thread,
     Message,
+    /// Which files the skills in the messages that wait are in.
+    Skills,
     /// Which commands still run in this thread.
     Commands(String),
 }

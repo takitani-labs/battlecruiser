@@ -325,6 +325,81 @@ fn a_message_refused_during_a_turn_leaves_the_turn_alone() {
     );
 }
 
+fn says(id: u128, text: &str) -> Command {
+    Command::Message {
+        request: RequestId::from_u128(id),
+        history: None,
+        text: text.into(),
+        pictures: vec![],
+    }
+}
+
+fn inputs(lines: &[Value]) -> Vec<Value> {
+    assert!(lines.iter().all(|l| l["method"] == "turn/start"));
+    let inputs = lines.iter().map(|l| l["params"]["input"].clone());
+    inputs.collect()
+}
+
+#[test]
+fn a_skill_goes_along_with_its_file_and_later_messages_stay_behind_it() {
+    let mut wire = common::opened(spec());
+    let w = wire.as_mut();
+    let (events, asked) = tell(w, says(1, "$lint this"));
+    assert_eq!(events, []);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["method"], "skills/list");
+    assert_eq!(asked[0]["params"], json!({"cwds":["/home/me/demo"]}));
+    for (id, text) in [(2, "Second"), (3, "Third"), (4, "$unknown costs $5")] {
+        assert_eq!(tell(w, says(id, text)), (vec![], vec![]));
+    }
+    assert_eq!(
+        tell(w, Command::TakeBack(RequestId::from_u128(3))),
+        (vec![unread(3)], vec![])
+    );
+    let copies = json!([
+        {"name":"lint","enabled":true,"path":"/home/me/demo/.agents/skills/lint/SKILL.md"},
+        {"name":"lint","enabled":true,"path":"/home/me/.agents/skills/lint/SKILL.md"}
+    ]);
+    let found = json!({"id":asked[0]["id"],"result":{"data":[{"skills":copies}]}});
+    let (events, lines) = line(w, found);
+    assert_eq!(events, [ours()]);
+    assert_eq!(
+        inputs(&lines),
+        [
+            json!([
+                {"type":"text","text":"$lint this"},
+                {"type":"skill","name":"lint","path":"/home/me/demo/.agents/skills/lint/SKILL.md"}
+            ]),
+            json!([{"type":"text","text":"Second"}]),
+            json!([{"type":"text","text":"$unknown costs $5"}]),
+        ]
+    );
+    send(w, 5);
+}
+
+#[test]
+fn a_message_goes_without_the_file_when_codex_does_not_say_where_it_is() {
+    let mut wire = common::opened(spec());
+    let w = wire.as_mut();
+    let (_, asked) = tell(w, says(1, "$lint"));
+    let refused = json!({"id":asked[0]["id"],"error":{"code":-32601,"message":"No"}});
+    let (_, lines) = line(w, refused);
+    assert_eq!(inputs(&lines), [json!([{"type":"text","text":"$lint"}])]);
+}
+
+#[test]
+fn a_stop_gives_back_a_message_that_waits_for_its_skill() {
+    let mut wire = in_turn();
+    let w = wire.as_mut();
+    let (_, asked) = tell(w, says(2, "$lint"));
+    let (events, lines) = tell(w, Command::Interrupt);
+    assert_eq!(events, [unread(2)]);
+    assert_eq!(lines[0]["method"], "turn/interrupt");
+    let found = json!({"id":asked[0]["id"],"result":{"data":[{"skills":[]}]}});
+    assert_eq!(hear(w, found), []);
+    send(w, 3);
+}
+
 #[test]
 fn pictures_go_before_the_text() {
     let mut wire = common::opened(spec());

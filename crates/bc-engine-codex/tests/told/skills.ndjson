@@ -2,5 +2,5 @@
 {"out":{"id":1,"result":{"userAgent":"test"}}}
 {"in":{"method":"initialized"}}
 {"in":{"id":2,"method":"skills/list"}}
-{"out":{"id":2,"result":{"data":[{"cwd":"/home/me/project","skills":[{"name":"lint","enabled":true,"description":"Check the patch"},{"name":"off","enabled":false}],"errors":[]}]}}}
+{"out":{"id":2,"result":{"data":[{"cwd":"/home/me/project","skills":[{"name":"lint","enabled":true,"description":"Check the patch"},{"name":"lint","enabled":true,"description":"A copy"},{"name":"off","enabled":false}],"errors":[]}]}}}
 {"exit":0}
