@@ -270,16 +270,20 @@ fn closed_threads_show_when_somebody_wants_them(cx: &mut TestAppContext) {
     let (app, cx) = setup(cx, some_closed(3, 5000));
     assert_eq!(app.shown(cx), [ONE, TWO, THREE]);
     app.presses("closed threads", cx);
-    let all: Vec<_> = (1..=5000).map(ThreadId).collect();
-    assert_eq!(app.shown(cx), all);
-    assert!(app.part("row 4", cx).is_some(), "the first of them");
-    app.menu_pick("row 4", "down down enter", cx);
+    assert!(app.part("closed yours 4997 true", cx).is_some());
+    assert_eq!(
+        app.shown(cx),
+        [ONE, TWO, THREE],
+        "the sidebar stays as it is"
+    );
+    app.menu_pick("closed card 4", "down down enter", cx);
     let reopens = |thread| Call::ReopenThread { thread };
     let id = app.asked_to(reopens(FOUR));
     app.push(ServerMsg::Thread(thread(4)), cx);
     app.reply(id, Reply::Done, cx);
     assert!(app.shows(FOUR, cx));
-    app.presses("closed threads", cx);
+    assert!(!app.dialog(cx));
+    focused(cx, context::COMPOSER);
     assert_eq!(app.shown(cx), [ONE, TWO, THREE, FOUR]);
 
     // The filter skips closed threads by default until Show closed is checked.
@@ -430,8 +434,9 @@ fn only_closed_threads_are_there(cx: &mut TestAppContext) {
     assert_eq!(app.showing(cx), None);
     assert!(app.shown(cx).is_empty());
     app.presses("closed threads", cx);
-    app.presses("row 2", cx);
+    app.presses("closed card 2", cx);
     assert!(app.shows(TWO, cx));
+    assert!(!app.dialog(cx));
 }
 
 #[gpui::test]
@@ -748,24 +753,19 @@ fn thousands_of_snoozed_and_closed_threads_work_in_flat_and_grouped_layouts(
     assert_eq!(app.shown(cx).len(), 2500);
     assert!(app.part("row 4", cx).is_some());
 
-    // Expanding Closed via the footer trash icon adds the 2,500 closed threads below them.
-    app.presses("closed threads", cx);
-    assert_eq!(app.shown(cx).len(), 5000);
-    assert!(app.part("row 2501", cx).is_some());
-
-    // Collapsing both leaves only the 3 open threads.
+    // Collapsing it leaves only the 3 open threads.
     app.presses("snoozed threads", cx);
-    assert_eq!(app.shown(cx).len(), 2503);
-    app.presses("closed threads", cx);
     assert_eq!(app.shown(cx), [ONE, TWO, THREE]);
 
-    // Filter finds snoozed threads immediately, and footer trash toggles Show closed while filtering.
+    // Filter finds snoozed threads immediately, and the footer trash takes the words along.
     key(cx, "ctrl-k 2 5 0 0");
     assert_eq!(app.shown(cx), [ThreadId(2500)]);
     key(cx, "ctrl-a 5 0 0 0");
     assert!(app.shown(cx).is_empty());
     app.presses("closed threads", cx);
-    assert_eq!(app.shown(cx), [ThreadId(5000)]);
+    assert!(app.part("closed yours 1 true", cx).is_some());
+    key(cx, "enter");
+    assert!(app.shows(ThreadId(5000), cx));
 }
 
 #[gpui::test]

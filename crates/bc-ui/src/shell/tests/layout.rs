@@ -561,7 +561,7 @@ fn project_menus_start_in_that_project_fold_every_stack_and_open_layout(cx: &mut
 }
 
 #[gpui::test]
-fn a_filter_and_the_closed_tail_are_flat_even_with_folded_stacks(cx: &mut TestAppContext) {
+fn a_filter_is_flat_even_with_folded_stacks(cx: &mut TestAppContext) {
     for layout in [GROUP, BOTH, TABS] {
         let mut data = snapshot(100);
         for thread in &mut data.threads[4..] {
@@ -582,18 +582,11 @@ fn a_filter_and_the_closed_tail_are_flat_even_with_folded_stacks(cx: &mut TestAp
         refresh(cx);
         bounds(cx, "project of 1");
         bounds(cx, "project of 5");
+        bounds(cx, "closed of 5");
+        assert!(cx.debug_bounds("closed of 4").is_none());
         key(cx, "ctrl-7");
         shown(&app, cx, 7);
         key(cx, "ctrl-k escape escape");
-        assert_eq!(rows(&app, cx), before);
-        click_on(cx, "closed threads");
-        let all = rows(&app, cx);
-        assert_eq!(&all[..before.len()], before);
-        assert_eq!(all[before.len()], t(5));
-        assert_eq!(all.last(), Some(&t(100)));
-        refresh(cx);
-        bounds(cx, "project of 5");
-        click_on(cx, "closed threads");
         assert_eq!(rows(&app, cx), before);
     }
 }
@@ -1238,7 +1231,7 @@ fn reopening_finds_the_folded_heading_at_the_other_end_of_the_list(cx: &mut Test
     key(cx, GROUP);
     key(cx, "f6 home enter escape");
     click_on(cx, "closed threads");
-    menu(cx, "row 2", "down down enter");
+    menu(cx, "closed card 2", "down down enter");
     let asks = app.asks();
     let [
         (

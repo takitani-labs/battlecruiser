@@ -273,11 +273,12 @@ fn what_sorts_itself_stays_and_the_button_of_a_tab_is_no_handle(cx: &mut TestApp
     key(cx, "ctrl-k i s s");
     refresh(cx);
     stays(cx, "row 3");
-    key(cx, "ctrl-k escape escape");
-    click(cx, 0., 0.);
-    let closed = bounds(cx, "closed threads").center();
-    cx.simulate_click(closed, Modifiers::none());
+    key(cx, "ctrl-k ctrl-a 9");
+    refresh(cx);
+    super::panel::press(cx, "show closed false");
+    refresh(cx);
     stays(cx, "row 9");
+    key(cx, "ctrl-k escape escape");
     assert_eq!(tabs(&app, cx), [1, 3, 5, 7]);
 }
 

@@ -59,8 +59,22 @@ pub fn open_menu(
 pub fn unless_covered(
     tooltip: impl Fn(&mut Window, &mut App) -> AnyView,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    let tooltip = unless_menu(tooltip);
     move |window, cx| {
-        if in_part(window, "PopupMenu") || in_part(window, context::COVERED) {
+        if in_part(window, context::COVERED) {
+            cx.new(|_| EmptyView).into()
+        } else {
+            tooltip(window, cx)
+        }
+    }
+}
+
+/// For something in a dialog, which only a menu can cover.
+pub fn unless_menu(
+    tooltip: impl Fn(&mut Window, &mut App) -> AnyView,
+) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    move |window, cx| {
+        if in_part(window, "PopupMenu") {
             cx.new(|_| EmptyView).into()
         } else {
             tooltip(window, cx)

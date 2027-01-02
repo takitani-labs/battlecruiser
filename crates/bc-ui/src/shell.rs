@@ -3,6 +3,7 @@
 mod accounts;
 mod add_project;
 mod browser_tabs;
+mod closed;
 mod closing;
 mod corner;
 mod dialog;
@@ -403,6 +404,13 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.showing_links = false;
+        // Whatever somebody does to a thread there, they see it behind.
+        if matches!(
+            self.layer.as_ref().map(|l| &l.content),
+            Some(dialog::Dialog::Closed(..))
+        ) {
+            self.layer = None;
+        }
         let previous = self.pane.read(cx).showing();
         match (previous, what) {
             (Some(Showing::Thread(id)), Some(Showing::New(_))) => self.before_new = Some(id),
@@ -718,7 +726,20 @@ impl Shell {
         cx.notify();
     }
 
+    /// What the menu of a closed thread has, also where a dialog lists it.
+    fn on_closed(&self, root: Div, cx: &Context<Self>) -> Div {
+        root.on_action(cx.listener(|s, one: &keys::RenameThread, w, cx| s.rename(one.0, w, cx)))
+            .on_action(cx.listener(|s, one: &keys::ReopenThread, w, cx| s.reopen(one.0, w, cx)))
+            .on_action(cx.listener(|s, one: &keys::RemoveWorktree, w, cx| {
+                s.uncover(w, cx);
+                s.open(Showing::Thread(one.0), w, cx);
+                s.store
+                    .update(cx, |store, cx| store.remove_worktree(one.0, false, cx));
+            }))
+    }
+
     fn globals(&self, root: Div, cx: &Context<Self>) -> Div {
+        let root = self.on_closed(root, cx);
         root.on_key_down(cx.listener(|s, event, window, cx| {
             let field = in_part(window, "Input") || in_part(window, context::TERMINAL);
             if !field && !s.covered(window) && s.pane.read(cx).showing().is_some() {
@@ -755,7 +776,6 @@ impl Shell {
             s.open_row(s.threads.read(cx).number(row.0), w, cx)
         }))
         .on_action(cx.listener(|s, _: &keys::NextNeedsYou, w, cx| s.needs_you(w, cx)))
-        .on_action(cx.listener(|s, one: &keys::RenameThread, w, cx| s.rename(one.0, w, cx)))
         .on_action(cx.listener(|s, one: &keys::SnoozeThread, w, cx| s.snooze(one.0, w, cx)))
         .on_action(cx.listener(|s, one: &keys::UnsnoozeThread, w, cx| s.unsnooze(one.0, w, cx)))
         .on_action(
@@ -765,13 +785,6 @@ impl Shell {
             cx.listener(|s, all: &keys::UnsnoozeProject, w, cx| s.unsnooze_project(all.0, w, cx)),
         )
         .on_action(cx.listener(|s, one: &keys::CloseThread, w, cx| s.close(one.0, w, cx)))
-        .on_action(cx.listener(|s, one: &keys::ReopenThread, w, cx| s.reopen(one.0, w, cx)))
-        .on_action(cx.listener(|s, one: &keys::RemoveWorktree, w, cx| {
-            s.uncover(w, cx);
-            s.open(Showing::Thread(one.0), w, cx);
-            s.store
-                .update(cx, |store, cx| store.remove_worktree(one.0, false, cx));
-        }))
         .on_action(cx.listener(|s, _: &keys::PickAccount, w, cx| s.pick(Setting::Account, w, cx)))
         .on_action(cx.listener(|s, _: &keys::PickModel, w, cx| s.pick(Setting::Model, w, cx)))
         .on_action(cx.listener(|s, _: &keys::PickEffort, w, cx| s.pick(Setting::Effort, w, cx)))

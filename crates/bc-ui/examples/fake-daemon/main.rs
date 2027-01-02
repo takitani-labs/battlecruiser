@@ -281,7 +281,25 @@ fn tuck_away(world: &mut World, closed: usize, snoozed: usize) {
     let mut oldest = oldest.into_iter();
     for (n, thread) in oldest.by_ref().take(closed).enumerate() {
         thread.unseen = false;
-        thread.closed = Some(now() - 7 * 60_000 * (n as Millis + 1));
+        let at = now() - 47 * 60_000 * (n as Millis + 1);
+        thread.closed = Some(at);
+        thread.highlights = [
+            "Merged the fix, and every check passed on both machines after the second run",
+            "Found that the retry ignored the header and waited twice",
+            "Wrote a test that fails without the fix",
+        ]
+        .into_iter()
+        .zip(1..)
+        .take(n % 4)
+        .map(|(text, ago)| Highlight {
+            at: at - ago * 9 * 60_000,
+            text: text.into(),
+        })
+        .collect();
+        // As when one agent hands work to others: five of seven are not the person's own.
+        if n % 7 > 1 {
+            thread.opened_by = Some(ThreadId(1 + (n / 10 % 5) as i64));
+        }
     }
     for (n, thread) in oldest.take(snoozed).enumerate() {
         thread.unseen = false;

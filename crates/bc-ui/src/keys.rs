@@ -256,6 +256,8 @@ pub(crate) mod context {
     pub const BROWSER_TABS: &str = "BrowserTabs";
     pub const LINKS: &str = "Links";
     pub const SESSIONS: &str = "Sessions";
+    /// The cards of the closed threads, and the field that filters them.
+    pub const CLOSED: &str = "Closed";
     pub const TILES: &str = "Tiles";
     pub const PHOTO: &str = "Photo";
     pub const KEYS: &str = "Keys";
@@ -572,6 +574,7 @@ fn bind_all(cx: &mut App) {
     for grid in [
         context::PICTURES.to_owned(),
         format!("{} > Input", context::PICTURES),
+        format!("{} > Input", context::CLOSED),
     ] {
         cx.bind_keys([
             KeyBinding::new("left", Left, Some(&grid)),
@@ -677,6 +680,7 @@ fn bind_all(cx: &mut App) {
         context::ADD_PROJECT,
         context::ACCOUNTS,
         context::SESSIONS,
+        context::CLOSED,
         context::BROWSER_TABS,
         context::LINKS,
         context::SCRIBES,
@@ -697,7 +701,7 @@ fn bind_all(cx: &mut App) {
         KeyBinding::new("tab", TickTab, Some(&field(context::SESSIONS))),
         KeyBinding::new("secondary-enter", SetDefault, Some(&field(context::PICKER))),
     ]);
-    for around in [context::SIDEBAR, &panel] {
+    for around in [context::SIDEBAR, context::CLOSED, &panel] {
         let field = field(around);
         cx.bind_keys([
             KeyBinding::new("home", First, Some(&field)),

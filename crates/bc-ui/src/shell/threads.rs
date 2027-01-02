@@ -16,7 +16,9 @@ use crate::rank;
 use crate::shortcuts::{Command, key_of};
 use crate::store::Store;
 use crate::theme::{AGE, CONTROL, GUTTER, Themed as _};
-use crate::widgets::{Clock, Move, Type as _, avatar, icon, open_menu, ring, unless_covered};
+use crate::widgets::{
+    Clock, Move, Type as _, avatar, icon, open_menu, ring, unless_covered, unless_menu,
+};
 use bc_proto::{Feature, Millis, ProjectId, State, Thread, ThreadId};
 use families::Families;
 use gpui::{
@@ -142,13 +144,13 @@ fn ordered<'a>(threads: impl Iterator<Item = &'a Thread>) -> Vec<ThreadId> {
 }
 
 #[derive(Default)]
-struct Names {
-    title: String,
-    project: String,
-    account: String,
+pub(super) struct Names {
+    pub title: String,
+    pub project: String,
+    pub account: String,
     folded: String,
-    tint: usize,
-    logo: Option<&'static str>,
+    pub tint: usize,
+    pub logo: Option<&'static str>,
 }
 
 impl Names {
@@ -247,8 +249,6 @@ pub(super) struct Threads {
     pub snoozed: usize,
     /// Without a filter the snoozed ones show only if the person expands Snoozed.
     pub show_snoozed: bool,
-    /// Without a filter the closed ones show only if the person wants to see them.
-    pub all: bool,
     /// With a filter the closed ones stay out until the person checks Show closed.
     pub filter_closed: bool,
     /// Closed threads matching the current filter when open threads have no match.
@@ -285,7 +285,6 @@ impl Threads {
             open: 0,
             snoozed: 0,
             show_snoozed: false,
-            all: false,
             filter_closed: false,
             hidden_matches: 0,
             layout: Arc::default(),
@@ -330,7 +329,6 @@ impl Threads {
             self.show_snoozed = false;
         }
         if self.closed_count() == 0 {
-            self.all = false;
             self.filter_closed = false;
         }
         if self
@@ -440,10 +438,6 @@ impl Threads {
                     .map(Row::Thread),
             );
         }
-        if self.all {
-            self.rows
-                .extend(self.order[active..].iter().copied().map(Row::Thread));
-        }
     }
 
     pub fn open(&self) -> &[ThreadId] {
@@ -479,8 +473,7 @@ impl Threads {
         self.show_snoozed = show;
         self.rebuild("");
         if show && self.snoozed > 0 {
-            let closed = if self.all { self.closed_count() } else { 0 };
-            let first = self.rows.len() - closed - self.snoozed;
+            let first = self.rows.len() - self.snoozed;
             self.scroll.scroll_to_item(first, ScrollStrategy::Top);
         } else if self.index(self.cursor).is_none() {
             self.cursor = self.rows.first().copied();
@@ -488,17 +481,15 @@ impl Threads {
         cx.notify();
     }
 
-    pub fn show_closed(&mut self, all: bool, cx: &mut Context<Self>) {
-        self.all = all;
-        self.rebuild("");
-        let closed = self.closed_count();
-        if all && closed > 0 {
-            let first = self.rows.len() - closed;
-            self.scroll.scroll_to_item(first, ScrollStrategy::Top);
-        } else if self.index(self.cursor).is_none() {
-            self.cursor = self.rows.first().copied();
-        }
-        cx.notify();
+    /// The closed ones that have all the words, the last one that was closed first.
+    pub fn closed(&self, query: &str) -> Vec<ThreadId> {
+        let query = rank::fold(query);
+        let words: Vec<_> = query.split_whitespace().collect();
+        matches(&self.order[self.active_count()..], &self.names, &words).collect()
+    }
+
+    pub fn names(&self, id: ThreadId) -> Option<&Names> {
+        self.names.get(&id)
     }
 
     pub fn opening(&self, row: Row) -> Option<ThreadId> {
@@ -871,8 +862,9 @@ impl Threads {
                 .debug_selector(move || format!("{what} of {}", id.0))
                 .child(icon(path, 12., color))
         };
-        let snoozed = thread.closed.is_none() && thread.snoozed.is_some();
-        let tucked = thread.closed.is_some() || snoozed;
+        let closed = thread.closed.is_some();
+        let snoozed = !closed && thread.snoozed.is_some();
+        let tucked = closed || snoozed;
         let agent_ink = |path| {
             if tucked {
                 p.text_3
@@ -888,6 +880,7 @@ impl Threads {
             .gap(px(4.))
             .children(names.logo.map(|path| sign(path, "agent", agent_ink(path))))
             .children(snoozed.then(|| sign("bc/snooze.svg", "snoozed", p.text_3)))
+            .children(closed.then(|| sign("bc/trash.svg", "closed", p.text_3)))
             .children(apart.then(|| sign("bc/worktree.svg", "worktree", p.text_3)))
             .children(self.family_button(id, cx));
         let account = div().cut().child(names.account.clone());
@@ -1172,7 +1165,58 @@ pub(super) fn row_tooltip(
     store: Entity<Store>,
     id: ThreadId,
 ) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
-    unless_covered(move |window, cx| {
+    unless_covered(thread_tooltip(store, id, |_, _, _| None))
+}
+
+/// With what has no room on a card of a closed thread.
+pub(super) fn card_tooltip(
+    store: Entity<Store>,
+    id: ThreadId,
+) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
+    unless_menu(thread_tooltip(store, id, |thread, store, cx| {
+        let p = cx.palette();
+        let now = now();
+        let fact = |name: &'static str, text: String| {
+            div()
+                .flex()
+                .gap(px(8.))
+                .t12()
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(64.))
+                        .text_color(p.text_3)
+                        .child(name),
+                )
+                .child(div().flex_1().min_w_0().text_color(p.text_2).child(text))
+        };
+        let project = store.project(thread.project).map(|p| p.name.clone());
+        let account = store.account(thread.config.account).map(|a| store.label(a));
+        let branch = Apart::of(thread).and_then(|apart| apart.branch);
+        let by = thread.opened_by.and_then(|id| store.thread(id));
+        let facts = [
+            project.map(|name| fact("Project", name)),
+            account.map(|name| fact("Account", name)),
+            branch.map(|name| fact("Branch", name.to_owned())),
+            by.map(|by| fact("Opened by", by.title.clone())),
+            thread.closed.map(|at| fact("Closed", clock(at, now))),
+        ];
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .children(facts.into_iter().flatten()),
+        )
+    }))
+}
+
+fn thread_tooltip(
+    store: Entity<Store>,
+    id: ThreadId,
+    facts: fn(&Thread, &Store, &App) -> Option<Div>,
+) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
+    move |window, cx| {
         let store = store.clone();
         Tooltip::element(move |_, cx| {
             let p = cx.palette();
@@ -1187,11 +1231,16 @@ pub(super) fn row_tooltip(
                 .medium()
                 .text_color(p.text)
                 .child(thread.title.clone());
+            let facts = facts(thread, store, cx);
             if !show_highlights {
                 return div()
                     .debug_selector(|| format!("thread tip {}", id.0))
                     .max_w(px(340.))
-                    .child(title);
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(title)
+                    .children(facts);
             }
             let items = thread.highlights.iter().enumerate().map(|(i, h)| {
                 let latest = i == 0;
@@ -1229,6 +1278,7 @@ pub(super) fn row_tooltip(
                 .flex_col()
                 .gap(px(6.))
                 .child(title)
+                .children(facts)
                 .child(div().h(px(1.)).bg(p.line))
                 .child(
                     div()
@@ -1248,5 +1298,5 @@ pub(super) fn row_tooltip(
                 })
         })
         .build(window, cx)
-    })
+    }
 }

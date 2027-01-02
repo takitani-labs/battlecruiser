@@ -930,7 +930,8 @@ fn removing_from_the_list_shows_the_thread_and_says_why_it_stayed(cx: &mut TestA
             key(cx, "ctrl-b");
             press(cx, "closed threads");
         }
-        remove_from(if other { "row 2" } else { "row 1" }, closed, cx);
+        let card = if closed { "closed card 2" } else { "row 2" };
+        remove_from(if other { card } else { "row 1" }, closed, cx);
         assert_eq!(app.showing(cx), Some(Showing::Thread(id)));
         if other {
             app.opened(id, Default::default(), cx);

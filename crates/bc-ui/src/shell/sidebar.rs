@@ -205,12 +205,6 @@ impl Shell {
         let centered = self.centered(cx);
         let list = self.threads.read(cx);
         let closed = list.closed_count();
-        let filtering = !self.filter.read(cx).value().is_empty();
-        let closed_active = if filtering {
-            list.filter_closed
-        } else {
-            list.all
-        };
         let add = action("add-project", Look::Ghost, cx)
             .debug_selector(|| "add project".into())
             .px(px(8.))
@@ -223,35 +217,15 @@ impl Shell {
             .on_click(cx.listener(|s, _, w, cx| s.add_project(w, cx)));
         let trash = (closed > 0).then(|| {
             let label = counted(closed as u64, "closed thread");
-            action(
-                "closed",
-                if closed_active {
-                    Look::Secondary
-                } else {
-                    Look::Ghost
-                },
-                cx,
-            )
-            .debug_selector(|| "closed threads".into())
-            .px(px(6.))
-            .child(icon(
-                "bc/trash.svg",
-                16.,
-                if closed_active { p.text } else { p.text_2 },
-            ))
-            .when(centered, |d| d.tab_index(1))
-            .tooltip(unless_covered(move |w, cx| {
-                Tooltip::new(label.clone()).build(w, cx)
-            }))
-            .on_click(cx.listener(|s, _, _, cx| {
-                if !s.filter.read(cx).value().is_empty() {
-                    s.toggle_filter_closed(cx);
-                } else {
-                    let all = s.threads.read(cx).all;
-                    s.threads.update(cx, |list, cx| list.show_closed(!all, cx));
-                    cx.notify();
-                }
-            }))
+            action("closed", Look::Ghost, cx)
+                .debug_selector(|| "closed threads".into())
+                .px(px(6.))
+                .child(icon("bc/trash.svg", 16., p.text_2))
+                .when(centered, |d| d.tab_index(1))
+                .tooltip(unless_covered(move |w, cx| {
+                    Tooltip::new(label.clone()).build(w, cx)
+                }))
+                .on_click(cx.listener(|s, _, w, cx| s.closed_threads(w, cx)))
         });
         let help = action("keys", Look::Ghost, cx)
             .px(px(6.))

@@ -1,5 +1,6 @@
 use super::add_project::AddProject;
 use super::browser_tabs::BrowserTabs;
+use super::closed::{self, Closed};
 use super::closing::Refused;
 use super::folders::Finder;
 use super::phone::PhoneView;
@@ -49,6 +50,7 @@ pub(super) enum Dialog {
     Add(Entity<AddProject>, Subscription),
     Settings(Entity<Settings>, Subscription),
     Sessions(Entity<Sessions>, Subscription),
+    Closed(Entity<Closed>, Subscription),
     BrowserTabs(Entity<BrowserTabs>, Subscription),
     Rename {
         thread: ThreadId,
@@ -99,6 +101,7 @@ impl Shell {
             Dialog::Sessions(sessions, _) => {
                 sessions.update(cx, |sessions, cx| sessions.focus(window, cx))
             }
+            Dialog::Closed(closed, _) => closed.update(cx, |closed, cx| closed.focus(window, cx)),
             Dialog::Rename { field, .. } => {
                 let handle = field.focus_handle(cx);
                 window.focus(&handle, cx);
@@ -336,6 +339,16 @@ impl Shell {
         self.present(Dialog::Sessions(sessions, sub), window, cx);
     }
 
+    pub(super) fn closed_threads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let query = self.filter.read(cx).value();
+        let (store, threads) = (self.store.clone(), self.threads.clone());
+        let closed = cx.new(|cx| Closed::new(store, threads, query, window, cx));
+        let sub = cx.subscribe_in(&closed, window, |this, _, id: &ThreadId, window, cx| {
+            this.open(Showing::Thread(*id), window, cx)
+        });
+        self.present(Dialog::Closed(closed, sub), window, cx);
+    }
+
     pub(super) fn browser_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.store.read(cx).has(Feature::BrowserTabs) {
             cx.propagate();
@@ -515,6 +528,10 @@ impl Shell {
                 sessions::WIDTH,
                 titled("bc/continue.svg", "Continue a session", cx).child(sessions.clone()),
             ),
+            Dialog::Closed(closed, _sub) => (
+                closed::frame(window).0,
+                self.on_closed(div(), cx).child(closed.clone()),
+            ),
             Dialog::Rename {
                 field: title,
                 error,
@@ -655,6 +672,7 @@ impl Shell {
             | Dialog::Sessions(..)
             | Dialog::BrowserTabs(..) => Some(titled_top(window)),
             Dialog::Phone(..) => Some(super::phone::top(window)),
+            Dialog::Closed(..) => Some(px(closed::frame(window).2)),
             _ => None,
         };
         Some(dialog(width, top, trap, cx).into_any_element())

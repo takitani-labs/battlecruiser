@@ -1,7 +1,7 @@
 //! Numbers, times and paths as the window writes them.
 
 use bc_proto::{Millis, Worktree};
-use chrono::{DateTime, Local, Offset as _, TimeZone, Utc};
+use chrono::{DateTime, Datelike as _, Local, NaiveDateTime, Offset as _, TimeZone, Utc};
 
 pub fn now() -> Millis {
     Utc::now().timestamp_millis()
@@ -57,12 +57,32 @@ pub fn clock(at: Millis, now: Millis) -> String {
     clock_in(&Local, at, now)
 }
 
-fn clock_in(zone: &impl TimeZone, at: Millis, now: Millis) -> String {
-    let local = |ms| {
-        let utc = DateTime::from_timestamp_millis(ms)?.naive_utc();
-        utc.checked_add_offset(zone.offset_from_utc_datetime(&utc).fix())
+/// "Today", "Yesterday", "Monday" up to six days ago, "24 December" beyond, and then with the year.
+pub fn day(at: Millis, now: Millis) -> String {
+    day_in(&Local, at, now)
+}
+
+fn day_in(zone: &impl TimeZone, at: Millis, now: Millis) -> String {
+    let (Some(at), Some(now)) = (local(zone, at), local(zone, now)) else {
+        return String::new();
     };
-    let (Some(at), Some(now)) = (local(at), local(now)) else {
+    let format = match (now.date() - at.date()).num_days() {
+        ..=0 => "Today",
+        1 => "Yesterday",
+        2..=6 => "%A",
+        _ if at.year() == now.year() => "%-d %B",
+        _ => "%-d %B %Y",
+    };
+    at.format(format).to_string()
+}
+
+fn local(zone: &impl TimeZone, ms: Millis) -> Option<NaiveDateTime> {
+    let utc = DateTime::from_timestamp_millis(ms)?.naive_utc();
+    utc.checked_add_offset(zone.offset_from_utc_datetime(&utc).fix())
+}
+
+fn clock_in(zone: &impl TimeZone, at: Millis, now: Millis) -> String {
+    let (Some(at), Some(now)) = (local(zone, at), local(zone, now)) else {
         return String::new();
     };
     let days = (at.date() - now.date()).num_days().abs();
@@ -179,6 +199,19 @@ mod tests {
         assert_eq!(at(13 * HOUR), "Fri 01:00");
         assert_eq!(at(-DAY), "Wed 12:00");
         assert_eq!(at(7 * DAY), "31 Dec 12:00");
+    }
+
+    #[test]
+    fn days_have_a_name_while_they_are_near() {
+        // Saturday 2027-01-02 12:00 UTC.
+        let now = 1_798_891_200_000;
+        let at = |ms| day_in(&Utc, now - ms, now);
+        assert_eq!([-HOUR, 0, 12 * HOUR].map(at), ["Today"; 3]);
+        assert_eq!([13 * HOUR, DAY].map(at), ["Yesterday"; 2]);
+        assert_eq!([2 * DAY, 6 * DAY].map(at), ["Thursday", "Sunday"]);
+        assert_eq!(at(9 * DAY), "24 December 2026");
+        assert_eq!(day_in(&Utc, now, now + 30 * DAY), "2 January");
+        assert_eq!(day_in(&Utc, i64::MAX, now), "");
     }
 
     #[test]
