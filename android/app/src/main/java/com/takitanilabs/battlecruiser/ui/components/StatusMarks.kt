@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -24,6 +25,7 @@ fun BattlecruiserPalette.colorForMark(kind: MarkKind): Color = when (kind) {
     MarkKind.Done -> done
     MarkKind.Limit -> limit
     MarkKind.Failed -> fault
+    MarkKind.Snoozed, MarkKind.Closed -> text2
     MarkKind.None -> text3
 }
 
@@ -116,6 +118,33 @@ fun StatusMark(
                 }
                 drawPath(q, color = tint, style = Stroke(width = stroke, cap = StrokeCap.Round))
                 drawCircle(color = tint, radius = stroke * 0.65f, center = Offset(w * 0.50f, h * 0.72f))
+            }
+            MarkKind.Snoozed -> {
+                val moon = Path().apply {
+                    moveTo(w * 0.52f, h * 0.12f)
+                    cubicTo(w * 0.40f, h * 0.36f, w * 0.62f, h * 0.62f, w * 0.88f, h * 0.50f)
+                    cubicTo(w * 0.84f, h * 0.78f, w * 0.62f, h * 0.90f, w * 0.46f, h * 0.88f)
+                    cubicTo(w * 0.22f, h * 0.84f, w * 0.10f, h * 0.66f, w * 0.12f, h * 0.48f)
+                    cubicTo(w * 0.14f, h * 0.26f, w * 0.32f, h * 0.12f, w * 0.52f, h * 0.12f)
+                    close()
+                }
+                drawPath(moon, color = tint, style = Stroke(width = stroke, join = StrokeJoin.Round))
+            }
+            MarkKind.Closed -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.16f, h * 0.16f),
+                    size = Size(w * 0.68f, h * 0.68f),
+                    cornerRadius = CornerRadius(w * 0.14f),
+                    style = Stroke(width = stroke),
+                )
+                drawLine(
+                    color = tint,
+                    start = Offset(w * 0.34f, h * 0.50f),
+                    end = Offset(w * 0.66f, h * 0.50f),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
             }
             MarkKind.None -> {}
         }

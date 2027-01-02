@@ -4,6 +4,8 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import com.takitanilabs.battlecruiser.net.HostConfig
+import com.takitanilabs.battlecruiser.net.Paired
+import com.takitanilabs.battlecruiser.net.pairedWith
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -67,11 +69,8 @@ class CredentialVault(context: Context) {
         }
     }
 
-    fun upsertHost(host: HostConfig): List<HostConfig> = synchronized(lock) {
-        val current = loadHosts().filterNot { it.baseUrl.equals(host.baseUrl, ignoreCase = true) }
-        val updated = current + host
-        saveHosts(updated)
-        updated
+    fun upsertHost(host: HostConfig): Paired = synchronized(lock) {
+        loadHosts().pairedWith(host).also { saveHosts(it.hosts) }
     }
 
     fun removeHost(hostId: String): List<HostConfig> = synchronized(lock) {

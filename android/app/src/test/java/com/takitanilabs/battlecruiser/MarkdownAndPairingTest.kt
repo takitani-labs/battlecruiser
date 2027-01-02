@@ -8,6 +8,7 @@ import com.takitanilabs.battlecruiser.net.HostConfig
 import com.takitanilabs.battlecruiser.net.LinkState
 import com.takitanilabs.battlecruiser.net.PairOutcome
 import com.takitanilabs.battlecruiser.net.PairingClient
+import com.takitanilabs.battlecruiser.net.Push
 import com.takitanilabs.battlecruiser.proto.CallResult
 import com.takitanilabs.battlecruiser.proto.DaemonCall
 import com.takitanilabs.battlecruiser.proto.Protocol
@@ -172,7 +173,10 @@ class MarkdownAndPairingTest {
                 assertTrue(watchRes is CallResult.Ok && watchRes.value is Reply.ShellReply)
 
                 val push = withTimeout(5_000L) { link.pushes.first() }
-                assertEquals(ServerMsg.OffMsg(setOf("dictation")), push)
+                assertEquals(Push(host, ServerMsg.OffMsg(setOf("dictation"))), push)
+
+                // What is meant for one computer never goes to another.
+                assertEquals(CallResult.Disconnected, link.call(DaemonCall.Stop(1, false), "another computer"))
                 link.disconnect()
             } finally {
                 scope.cancel()

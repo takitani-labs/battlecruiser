@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import com.takitanilabs.battlecruiser.MainActivity
 import com.takitanilabs.battlecruiser.R
 import com.takitanilabs.battlecruiser.proto.ThreadInfo
@@ -23,8 +24,15 @@ object NotificationHelper {
     const val CHANNEL_DONE = "bc_done"
     const val CHANNEL_CONNECTION = "bc_connection"
 
+    private val places = ThreadPlaces()
+
     const val FOREGROUND_ID = 1
-    const val EXTRA_THREAD_ID = "thread_id"
+    private const val THREAD_ID = 1000
+    private const val REPLY_WAITS_ID = 1001
+
+    /** From here on, one for each text, so that the next reply that fails does not take the words of this one away. */
+    private const val REPLY_FAILED_ID = 1_000_000
+    const val ACTION_OPEN_THREAD = "com.takitanilabs.battlecruiser.ACTION_OPEN_THREAD"
     const val EXTRA_ACCOUNT_ID = "account_id"
     const val KEY_INLINE_REPLY = "inline_reply_text"
     const val ACTION_INLINE_REPLY = "com.takitanilabs.battlecruiser.ACTION_INLINE_REPLY"
@@ -89,43 +97,22 @@ object NotificationHelper {
 
     fun notifyThread(
         context: Context,
+        at: ThreadAddress,
         thread: ThreadInfo,
         projectName: String,
-        body: String,
-        needsYou: Boolean,
-        quiet: Boolean,
+        alert: ThreadAlert,
     ) {
-        if (!hasPermission(context)) return
-        ensureChannels(context)
-
-        val threadId = thread.id
-        val notifId = threadNotificationId(threadId)
-
-        val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_THREAD_ID, threadId)
-        }
-        val contentPi = PendingIntent.getActivity(
-            context,
-            notifId,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val channel = if (needsYou) CHANNEL_NEEDS_YOU else CHANNEL_DONE
-        val builder = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_stat_battlecruiser)
+        val builder = about(context, at, if (alert.needsYou) CHANNEL_NEEDS_YOU else CHANNEL_DONE)
             .setContentTitle(thread.title.ifBlank { "Battlecruiser" })
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentText(alert.body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(alert.body))
             .setSubText(projectName.takeIf { it.isNotBlank() })
-            .setAutoCancel(true)
-            .setOnlyAlertOnce(quiet)
-            .setSilent(quiet)
+            .setOnlyAlertOnce(alert.quiet)
+            .setSilent(alert.quiet)
             .setWhen(if (thread.since > 0L) thread.since else System.currentTimeMillis())
-            .setContentIntent(contentPi)
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setPriority(if (needsYou) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(
+                if (alert.needsYou) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT,
+            )
 
         // Direct inline reply action for idle/finished threads.
         if (thread.state is ThreadState.Idle || thread.state is ThreadState.Background) {
@@ -134,12 +121,12 @@ object NotificationHelper {
                 .build()
             val replyIntent = Intent(context, NotificationActionReceiver::class.java).apply {
                 action = ACTION_INLINE_REPLY
-                putExtra(EXTRA_THREAD_ID, threadId)
+                data = at.uri.toUri()
                 putExtra(EXTRA_ACCOUNT_ID, thread.config.account)
             }
             val replyFlags = PendingIntent.FLAG_UPDATE_CURRENT or
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-            val replyPi = PendingIntent.getBroadcast(context, notifId + 100_000, replyIntent, replyFlags)
+            val replyPi = PendingIntent.getBroadcast(context, 0, replyIntent, replyFlags)
             val replyAction = NotificationCompat.Action.Builder(
                 R.drawable.ic_stat_battlecruiser,
                 "Reply",
@@ -147,18 +134,106 @@ object NotificationHelper {
             ).addRemoteInput(remoteInput).build()
             builder.addAction(replyAction)
         }
+        post(context, at, THREAD_ID, builder)
+    }
 
-        try {
-            NotificationManagerCompat.from(context).notify(notifId, builder.build())
+    /** The reply is in here in full, because nothing else has it after this. False when Android would not show it. */
+    fun notifyReplyFailed(context: Context, at: ThreadAddress, title: String, why: String, reply: String): Boolean {
+        val text = "$why\n\nYour reply: $reply"
+        val builder = about(context, at, CHANNEL_NEEDS_YOU)
+            .setContentTitle("Reply not sent: ${title.ifBlank { "Battlecruiser" }}")
+            .setContentText(why)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+        return post(context, at, REPLY_FAILED_ID + (reply.hashCode() and 0xFFFFFF), builder)
+    }
+
+    /** In a place of its own, where it can be taken back without a look at what the thread asks by then. */
+    fun notifyReplyWaits(context: Context, at: ThreadAddress, computer: String, reply: String) {
+        val text = "It goes out when the app connects to $computer.\n\n$reply"
+        val builder = about(context, at, CHANNEL_DONE)
+            .setContentTitle("Your reply waits for $computer")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setSilent(true)
+        post(context, at, REPLY_WAITS_ID, builder)
+    }
+
+    fun cancelReplyWaits(context: Context, at: ThreadAddress) {
+        NotificationManagerCompat.from(context).cancel(at.tag, REPLY_WAITS_ID)
+    }
+
+    private fun about(context: Context, at: ThreadAddress, channel: String): NotificationCompat.Builder {
+        val open = Intent(context, MainActivity::class.java).apply {
+            action = ACTION_OPEN_THREAD
+            data = at.uri.toUri()
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        return NotificationCompat.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_stat_battlecruiser)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    context,
+                    0,
+                    open,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+    }
+
+    private fun post(context: Context, at: ThreadAddress, id: Int, builder: NotificationCompat.Builder): Boolean {
+        val manager = NotificationManagerCompat.from(context)
+        if (!hasPermission(context) || !manager.areNotificationsEnabled()) return false
+        ensureChannels(context)
+        val ready = builder.build()
+        if (manager.getNotificationChannelCompat(ready.channelId)?.importance == NotificationManagerCompat.IMPORTANCE_NONE) {
+            return false
+        }
+        if (id == THREAD_ID) places.filled(at.tag)
+        return try {
+            manager.notify(at.tag, id, ready)
+            true
         } catch (_: SecurityException) {
-            // Permission revoked concurrently.
+            // The permission went in between.
+            false
         }
     }
 
-    fun cancelThread(context: Context, threadId: Long) {
-        NotificationManagerCompat.from(context).cancel(threadNotificationId(threadId))
+    fun cancelThread(context: Context, at: ThreadAddress) {
+        NotificationManagerCompat.from(context).cancel(at.tag, THREAD_ID)
     }
 
-    fun threadNotificationId(threadId: Long): Int =
-        1000 + ((threadId.hashCode() and 0x0FFFFFFF) % 100_000)
+    suspend fun cancelReplied(context: Context, at: ThreadAddress) = places.clear(
+        tag = at.tag,
+        postAgain = { postAgain(context, at) },
+        cancel = { cancelThread(context, at) },
+    )
+
+    private fun postAgain(context: Context, at: ThreadAddress): Boolean {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+        val shown = runCatching { manager.activeNotifications }.getOrNull().orEmpty()
+            .firstOrNull { it.id == THREAD_ID && it.tag == at.tag } ?: return false
+        val quiet = Notification.Builder.recoverBuilder(context, shown.notification).build()
+        // Without the one that says that it was replied to, which has no public name.
+        quiet.flags = Notification.FLAG_AUTO_CANCEL or Notification.FLAG_ONLY_ALERT_ONCE
+        return runCatching { manager.notify(at.tag, THREAD_ID, quiet) }.isSuccess
+    }
+
+    /** Takes back what is still there about threads of this computer that are not open any more. */
+    fun cancelInactive(context: Context, hostId: String, isOpen: (Long) -> Boolean) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        for (shown in runCatching { manager.activeNotifications }.getOrNull().orEmpty()) {
+            val at = ThreadAddress.ofTag(shown.tag) ?: continue
+            if (shown.id == THREAD_ID && at.hostId == hostId && !isOpen(at.threadId)) cancelThread(context, at)
+        }
+    }
+
+    fun cancelHost(context: Context, hostId: String) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        for (shown in runCatching { manager.activeNotifications }.getOrNull().orEmpty()) {
+            if (ThreadAddress.ofTag(shown.tag)?.hostId == hostId) manager.cancel(shown.tag, shown.id)
+        }
+    }
 }

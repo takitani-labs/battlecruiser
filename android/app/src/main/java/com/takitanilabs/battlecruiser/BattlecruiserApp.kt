@@ -5,6 +5,7 @@ import com.takitanilabs.battlecruiser.data.CredentialVault
 import com.takitanilabs.battlecruiser.data.PictureCache
 import com.takitanilabs.battlecruiser.data.PreferencesStore
 import com.takitanilabs.battlecruiser.data.SnapshotCache
+import com.takitanilabs.battlecruiser.nav.PreferencesNavMemory
 import com.takitanilabs.battlecruiser.service.BattlecruiserService
 
 class BattlecruiserApp : Application() {
@@ -22,6 +23,7 @@ class BattlecruiserApp : Application() {
             snapshotCache = SnapshotCache(this),
             pictureCache = PictureCache(this),
             preferencesStore = preferences,
+            navMemory = PreferencesNavMemory(this),
         )
         if (preferences.state.value.backgroundService && controller.uiState.value.activeHost != null) {
             runCatching { BattlecruiserService.start(this) }

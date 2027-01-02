@@ -104,12 +104,14 @@ data class ThreadInfo(
     val worktree: Worktree? = null,
     val elsewhere: Tree? = null,
     val closed: Long? = null,
+    val snoozed: Long? = null,
     val highlights: List<Highlight> = emptyList(),
     val highlightsMore: Int = 0,
     val suggestion: Suggestion? = null,
     val openedBy: Long? = null,
 ) {
     val needsYou: Boolean get() = state.needsYou
+    val isOpen: Boolean get() = closed == null && snoozed == null
     val branch: String? get() = (elsewhere?.branch ?: worktree?.branch)?.takeIf { it.isNotBlank() }
 }
 
@@ -385,7 +387,12 @@ data class Shell(
     val projects: List<Project> = emptyList(),
     val threads: List<ThreadInfo> = emptyList(),
     val linksInbox: Long = 0L,
-)
+) {
+    // Built where the shell is, which is never the UI thread.
+    val accountsById: Map<Long, Account> = accounts.associateBy { it.id }
+    val projectsById: Map<Long, Project> = projects.associateBy { it.id }
+    val threadsById: Map<Long, ThreadInfo> = threads.associateBy { it.id }
+}
 
 @Immutable
 data class Heard(
@@ -459,6 +466,9 @@ sealed interface DaemonCall {
     data class Stop(val thread: Long, val force: Boolean = false) : DaemonCall
     data class AnswerAsk(val thread: Long, val ask: Long, val answer: Answer) : DaemonCall
     data class Seen(val thread: Long, val turn: Long) : DaemonCall
+    data class SnoozeThread(val thread: Long) : DaemonCall
+    data class UnsnoozeThread(val thread: Long) : DaemonCall
+    data class CloseThread(val thread: Long, val stop: Boolean) : DaemonCall
     data class GetDraft(val thread: Long) : DaemonCall
     data class SaveDraft(val thread: Long, val was: Prompt, val prompt: Draft) : DaemonCall
     data class WriteDown(val samplesBase64: String) : DaemonCall

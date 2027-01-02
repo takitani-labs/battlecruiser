@@ -5,6 +5,7 @@ use bc_proto::*;
 use std::collections::{BTreeSet, HashMap};
 
 pub mod acp;
+pub mod grid;
 pub mod past;
 pub mod work;
 

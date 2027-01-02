@@ -1,14 +1,9 @@
 package com.takitanilabs.battlecruiser.ui.screens
 
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,69 +11,58 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -86,71 +70,61 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import com.takitanilabs.battlecruiser.BattlecruiserController
 import com.takitanilabs.battlecruiser.BodyEntry
 import com.takitanilabs.battlecruiser.UiState
 import com.takitanilabs.battlecruiser.audio.VoicePhase
-import com.takitanilabs.battlecruiser.audio.VoiceState
 import com.takitanilabs.battlecruiser.model.CodeHighlighter
 import com.takitanilabs.battlecruiser.model.Formatter
-import com.takitanilabs.battlecruiser.model.MarkKind
 import com.takitanilabs.battlecruiser.model.RowsBuilder
-import com.takitanilabs.battlecruiser.model.StatusBanner
 import com.takitanilabs.battlecruiser.model.TranscriptRow
 import com.takitanilabs.battlecruiser.proto.Content
 import com.takitanilabs.battlecruiser.proto.Part
 import com.takitanilabs.battlecruiser.proto.PartFormat
 import com.takitanilabs.battlecruiser.proto.Picture
-import com.takitanilabs.battlecruiser.proto.ThreadState
+import com.takitanilabs.battlecruiser.proto.ThreadInfo
 import com.takitanilabs.battlecruiser.ui.components.AskCard
-import com.takitanilabs.battlecruiser.ui.components.FullScreenPictureDialog
 import com.takitanilabs.battlecruiser.ui.components.MarkdownView
 import com.takitanilabs.battlecruiser.ui.components.PictureThumb
 import com.takitanilabs.battlecruiser.ui.components.StatusMark
+import com.takitanilabs.battlecruiser.ui.components.Touch
 import com.takitanilabs.battlecruiser.ui.components.colorForMark
 import com.takitanilabs.battlecruiser.ui.theme.BattlecruiserTheme
-import com.takitanilabs.battlecruiser.ui.theme.InterFontFamily
 import com.takitanilabs.battlecruiser.ui.theme.JetBrainsMonoFontFamily
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalFoundationApi::class)
+/**
+ * The transcript of one conversation with what belongs to its end: the state, a question, replies and the composer. It
+ * is made new for every conversation, so nothing that is typed or found in one can end up in another.
+ */
 @Composable
-fun ThreadScreen(
+fun ConversationBody(
     state: UiState,
+    thread: ThreadInfo?,
     controller: BattlecruiserController,
-    showBackButton: Boolean,
-    onBack: () -> Unit,
+    find: FindState,
+    /** The window is low and a question waits, so only what it takes to answer stays. */
+    low: Boolean,
+    onPicture: (Picture) -> Unit,
+    notice: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val palette = BattlecruiserTheme.palette
-    val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-
-    val thread = state.selectedThread
+    val id = state.selectedThreadId ?: return
     val transcript = state.transcript
     val agentName = remember(state.accounts, thread?.config?.account) {
         Formatter.agentName(state.accounts, thread?.config?.account)
     }
-    val accountLabel = remember(state.accounts, thread?.config?.account) {
-        thread?.config?.account?.let { Formatter.accountNames(state.accounts)(it) }.orEmpty()
-    }
-    val subtitle = remember(thread, state.projects, accountLabel) {
-        buildList {
-            if (thread?.closed != null) add("Closed")
-            thread?.project?.let { state.projects[it]?.name }?.takeIf { it.isNotBlank() }?.let { add(it) }
-            if (accountLabel.isNotBlank()) add(accountLabel)
-            thread?.branch?.let { add(it) }
-        }.joinToString(" · ")
-    }
 
     // Tick at 1Hz ONLY while a turn is running or microphone is actively listening; idle paints nothing.
-    val hasRunningTimer = remember(transcript, state.voice, thread?.id) {
+    val hasRunningTimer = remember(transcript, state.voice, id) {
         val lastTurnOpen = transcript?.page?.turns?.lastOrNull()?.end == null &&
             transcript?.page?.turns?.isNotEmpty() == true
-        val voiceListening = state.voice.threadId == thread?.id && state.voice.phase == VoicePhase.Listening
+        val voiceListening = state.voice.threadId == id && state.voice.phase == VoicePhase.Listening
         lastTurnOpen || voiceListening
     }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -162,8 +136,14 @@ fun ThreadScreen(
         }
     }
 
-    val rows = remember(transcript, state.accounts, state.openKeys, state.waitingSends, now) {
-        if (transcript == null) {
+    // A long transcript takes longer than a frame. The header and the tabs answer the tap first.
+    var ready by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos {}
+        ready = true
+    }
+    val rows = remember(transcript.takeIf { ready }, state.accounts, state.openKeys, state.waitingSends, now) {
+        if (transcript == null || !ready) {
             emptyList()
         } else {
             RowsBuilder.build(
@@ -175,802 +155,267 @@ fun ThreadScreen(
             )
         }
     }
-
     val statusBanner = remember(transcript, agentName, now) {
         transcript?.let { RowsBuilder.statusBanner(it, agentName, now) }
     }
 
-    // In-thread find state
-    var findOpen by remember(thread?.id) { mutableStateOf(false) }
-    val findFieldState = rememberTextFieldState()
-    LaunchedEffect(thread?.id) {
-        findFieldState.setTextAndPlaceCursorAtEnd("")
+    val findQuery = if (find.open) find.field.text.toString() else ""
+    val matches = remember(rows, findQuery) { findIn(rows, findQuery) }
+    SideEffect {
+        find.matches = matches
+        if (find.cursor >= matches.size) find.cursor = 0
     }
-    val findQuery = findFieldState.text.toString()
-    var findCursor by remember(thread?.id, findQuery) { mutableIntStateOf(0) }
-
-    // State-based composer text field synced bidirectionally with 3-way draft store.
-    val composerState = rememberTextFieldState(initialText = state.draft.mine.text)
-    LaunchedEffect(thread?.id, state.draft.mine.text) {
-        val target = state.draft.mine.text.replace("\r\n", "\n").replace("\r", "\n")
-        if (composerState.text.toString() != target) {
-            composerState.setTextAndPlaceCursorAtEnd(target)
-        }
-    }
-    LaunchedEffect(thread?.id, composerState) {
-        snapshotFlow { composerState.text.toString() }
-            .distinctUntilChanged()
-            .collect { typed ->
-                controller.updateDraftText(typed)
-            }
-    }
-    val matchingIndices = remember(rows, findQuery) {
-        val needle = findQuery.trim().lowercase()
-        if (needle.isEmpty()) {
-            emptyList()
-        } else {
-            rows.mapIndexedNotNull { idx, row ->
-                val text = when (row) {
-                    is TranscriptRow.MessageRow -> row.prompt.text
-                    is TranscriptRow.AnswerRow -> row.text
-                    is TranscriptRow.CallRow -> {
-                        val tool = (row.item.content as? Content.ToolCall)?.tool
-                        "${tool?.label.orEmpty()} ${tool?.detail.orEmpty()} ${tool?.note.orEmpty()}"
-                    }
-                    is TranscriptRow.SaidRow -> row.text
-                    is TranscriptRow.FailureRow -> "${row.title} ${row.text} ${row.detail.orEmpty()}"
-                    is TranscriptRow.DividerRow -> row.text
-                    else -> ""
-                }
-                if (text.lowercase().contains(needle)) idx else null
-            }
-        }
-    }
-
-    var lightboxPicture by remember { mutableStateOf<Picture?>(null) }
+    LaunchedEffect(findQuery) { find.first() }
 
     val listState = rememberLazyListState()
-    var following by remember(thread?.id) { mutableStateOf(true) }
+    var following by rememberSaveable { mutableStateOf(true) }
+
+    LaunchedEffect(find.asked) {
+        val at = matches.getOrNull(find.cursor)
+        if (find.asked == 0 || at == null) return@LaunchedEffect
+        following = false
+        // The first item stands above the rows.
+        listState.animateScrollToItem(at + 1)
+    }
 
     val isNearBottom by remember {
         derivedStateOf {
             val info = listState.layoutInfo
             val total = info.totalItemsCount
-            if (total == 0) true
-            else {
-                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
-                lastVisible >= total - 2
-            }
+            total == 0 || (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= total - 2
         }
     }
-
-    LaunchedEffect(listState, thread?.id) {
+    LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress to isNearBottom }
             .distinctUntilChanged()
             .collect { (scrolling, nearBottom) ->
                 if (scrolling && !nearBottom) {
                     following = false
-                } else if (nearBottom && !scrolling) {
+                } else if (nearBottom && !scrolling && ready) {
                     following = true
                 }
             }
     }
 
     // Load older turns smoothly when approaching top of transcript.
-    LaunchedEffect(listState, transcript?.page?.more, state.loadingOlder) {
+    LaunchedEffect(listState, transcript?.page?.more, state.loadingOlder, ready) {
+        if (!ready || transcript?.page?.more == null || state.loadingOlder) return@LaunchedEffect
         snapshotFlow { listState.firstVisibleItemIndex }
             .distinctUntilChanged()
-            .collect { firstIdx ->
-                if (firstIdx <= 3 && transcript?.page?.more != null && !state.loadingOlder) {
-                    controller.loadOlderIfNeeded()
-                }
-            }
+            .collect { if (it <= 3) controller.loadOlderIfNeeded() }
     }
 
-    // Auto-scroll to end while following when new items or streaming tokens arrive.
-    val tailSignature = remember(rows) {
+    // While following, what arrives is in view in the same frame, and so is the end when the keyboard opens.
+    val tail = remember(rows) {
         val last = rows.lastOrNull()
-        val lastLen = when (last) {
-            is TranscriptRow.AnswerRow -> last.text.length
-            else -> 0
-        }
-        Triple(rows.size, last?.key, lastLen)
+        Triple(rows.size, last?.key, (last as? TranscriptRow.AnswerRow)?.text?.length ?: 0)
     }
-    LaunchedEffect(tailSignature, following) {
-        if (following && rows.isNotEmpty()) {
-            // +1 accounts for the top header item ("older")
-            listState.scrollToItem(rows.size)
-        }
+    val shown = remember { arrayOf<Any?>(null) }
+    SideEffect {
+        if (shown[0] == tail) return@SideEffect
+        shown[0] = tail
+        if (following && rows.isNotEmpty() && !listState.isScrollInProgress) listState.requestScrollToItem(rows.size, PastTheEnd)
+    }
+    val size by rememberUpdatedState(rows.size)
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.layoutInfo.viewportSize.height }
+            .distinctUntilChanged()
+            .collect { if (following && size > 0 && !listState.isScrollInProgress) listState.requestScrollToItem(size, PastTheEnd) }
     }
 
     LaunchedEffect(rows, following) {
-        controller.updateRenderedKeys(rows.mapTo(HashSet()) { it.key }, following)
-        controller.markSeenIfBottom(following)
+        if (!ready) return@LaunchedEffect
+        controller.updateRenderedRows(id, rows, following)
+        controller.markSeenIfBottom(id, following)
     }
 
-    val micPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) controller.toggleVoice()
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(palette.display)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding(),
-    ) {
-        // Offline banner
-        if (!state.isConnected) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(palette.faultGround)
-                    .clickable { controller.refreshNow() }
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                StatusMark(MarkKind.Failed, size = 12.dp)
-                Text("Not connected. Trying again.", color = palette.fault, fontSize = 12.sp)
-            }
-        }
-
-        // Top Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (showBackButton) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back to threads",
-                        tint = palette.text,
-                    )
-                }
-            } else {
-                Spacer(Modifier.width(12.dp))
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = thread?.title?.ifBlank { "Thread" } ?: "Thread",
-                    color = palette.text,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 16.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (subtitle.isNotEmpty()) {
-                    Text(
-                        text = subtitle,
-                        color = palette.text2,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            IconButton(onClick = {
-                findOpen = !findOpen
-                if (!findOpen) findFieldState.setTextAndPlaceCursorAtEnd("")
-            }) {
-                Icon(
-                    imageVector = if (findOpen) Icons.Rounded.Close else Icons.Rounded.Search,
-                    contentDescription = if (findOpen) "Close find" else "Find in conversation",
-                    tint = palette.text2,
-                )
-            }
-        }
-
-        if (findOpen) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(palette.sidebar)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(palette.display)
-                        .border(1.dp, palette.line, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+    val asks = transcript?.live?.asks.orEmpty()
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime
+    val keyboard by remember(density, ime) { derivedStateOf { ime.getBottom(density) > 0 } }
+    var typing by remember { mutableStateOf(false) }
+    AskLayout(
+        modifier = modifier,
+        transcript = {
+            Box(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 ) {
-                    if (findQuery.isEmpty()) {
-                        Text("Find in conversation", color = palette.text3, fontSize = 14.sp)
+                    item(key = "older_header", contentType = "older") {
+                        val failed = !state.threadError.isNullOrBlank()
+                        val topLabel = when {
+                            failed -> state.threadError.orEmpty()
+                            transcript == null && !state.isConnected && !state.openingThread ->
+                                "The conversation comes when the computer is back."
+                            transcript == null || state.loadingOlder -> "Loading…"
+                            transcript.page.more != null -> "Scroll up for older messages"
+                            else -> ""
+                        }
+                        if (topLabel.isNotEmpty()) {
+                            Text(
+                                text = topLabel,
+                                color = if (failed) palette.fault else palette.text3,
+                                fontSize = 13.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                            )
+                        }
                     }
-                    BasicTextField(
-                        state = findFieldState,
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        textStyle = TextStyle(
-                            fontFamily = InterFontFamily,
-                            fontSize = 14.sp,
-                            color = palette.text,
-                        ),
-                        cursorBrush = SolidColor(palette.focus),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                if (findQuery.isNotBlank()) {
-                    val countText = if (matchingIndices.isEmpty()) {
-                        "0"
-                    } else {
-                        "${(findCursor % matchingIndices.size) + 1}/${matchingIndices.size}"
-                    }
-                    Text(
-                        text = countText,
-                        color = palette.text2,
-                        fontSize = 12.sp,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
-                    )
-                    IconButton(
-                        onClick = {
-                            if (matchingIndices.isNotEmpty()) {
-                                findCursor = (findCursor - 1 + matchingIndices.size) % matchingIndices.size
-                                following = false
-                                scope.launch { listState.animateScrollToItem(matchingIndices[findCursor] + 1) }
-                            }
-                        },
-                        enabled = matchingIndices.isNotEmpty(),
-                    ) {
-                        Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Previous match", tint = palette.text)
-                    }
-                    IconButton(
-                        onClick = {
-                            if (matchingIndices.isNotEmpty()) {
-                                findCursor = (findCursor + 1) % matchingIndices.size
-                                following = false
-                                scope.launch { listState.animateScrollToItem(matchingIndices[findCursor] + 1) }
-                            }
-                        },
-                        enabled = matchingIndices.isNotEmpty(),
-                    ) {
-                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Next match", tint = palette.text)
+                    items(
+                        items = rows,
+                        key = { it.key },
+                        contentType = { it.contentType },
+                    ) { row ->
+                        // Rows that fold are tall enough for a finger by themselves.
+                        val folds = row is TranscriptRow.FoldRow || row is TranscriptRow.CallRow
+                        Box(Modifier.padding(vertical = if (folds) 0.dp else 5.dp)) {
+                            TranscriptRowView(
+                                row = row,
+                                bubbleMessages = state.preferences.bubbleMessages,
+                                bodies = state.bodies,
+                                highlightQuery = findQuery,
+                                onToggleFold = {
+                                    following = false
+                                    controller.toggleFold(it)
+                                },
+                                onEnsureBody = controller::ensurePartBody,
+                                onExpandBodyLines = controller::expandPartLines,
+                                onTakeBack = { request, prompt -> controller.takeBack(id, request, prompt) },
+                                peekPicture = controller.pictureCache::peek,
+                                loadPicture = controller::loadPicture,
+                                onOpenPicture = onPicture,
+                                now = now,
+                            )
+                        }
                     }
                 }
-            }
-        }
-
-        HorizontalDivider(color = palette.line, thickness = 1.dp)
-
-        // Transcript + floating "To the end" pill
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-        ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                item(key = "older_header", contentType = "older") {
-                    val topLabel = when {
-                        !state.threadError.isNullOrBlank() -> state.threadError
-                        transcript == null || state.loadingOlder -> "Loading…"
-                        transcript.page.more != null -> "Scroll up for older messages"
-                        else -> ""
-                    }
-                    if (topLabel.isNotEmpty()) {
-                        Text(
-                            text = topLabel,
-                            color = if (!state.threadError.isNullOrBlank()) palette.fault else palette.text3,
-                            fontSize = 13.sp,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp),
-                        )
-                    }
-                }
-
-                items(
-                    items = rows,
-                    key = { it.key },
-                    contentType = { it.contentType },
-                ) { row ->
-                    TranscriptRowView(
-                        row = row,
-                        bubbleMessages = state.preferences.bubbleMessages,
-                        bodies = state.bodies,
-                        highlightQuery = if (findOpen) findQuery else "",
-                        onToggleFold = {
-                            following = false
-                            controller.toggleFold(it)
-                        },
-                        onEnsureBody = controller::ensurePartBody,
-                        onExpandBodyLines = controller::expandPartLines,
-                        onTakeBack = controller::takeBack,
-                        peekPicture = controller.pictureCache::peek,
-                        loadPicture = controller::loadPicture,
-                        onOpenPicture = { lightboxPicture = it },
-                        now = now,
-                    )
-                }
-            }
-
-            if (!following && rows.isNotEmpty()) {
-                Surface(
-                    onClick = {
+                if (!following && rows.isNotEmpty() && !isNearBottom) {
+                    ToTheEnd(Modifier.align(Alignment.BottomEnd)) {
                         following = true
-                        scope.launch { listState.animateScrollToItem(rows.size) }
-                    },
-                    shape = RoundedCornerShape(20.dp),
-                    color = palette.raised,
-                    tonalElevation = 2.dp,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(14.dp)
-                        .border(1.dp, palette.line, RoundedCornerShape(20.dp)),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ArrowDownward,
-                            contentDescription = null,
-                            tint = palette.text,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text("To the end", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        scope.launch { listState.animateScrollToItem(rows.size, PastTheEnd) }
                     }
                 }
             }
-        }
-
-        // Sticky Footer: Status + Ask + Chips + Voice + Composer
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(palette.sidebar)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (statusBanner != null) {
-                StatusBannerBar(
-                    banner = statusBanner,
+        },
+        notice = notice,
+        ask = {
+            if (asks.isNotEmpty()) {
+                AskCard(
+                    asks = asks,
+                    onAnswer = { ask, answer -> controller.answerAsk(id, ask, answer) },
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (low) 8.dp else 0.dp),
+                )
+            }
+        },
+        foot = {
+            // The field keeps the focus when the keyboard goes, so that alone does not mean that somebody is typing.
+            val inUse = typing && keyboard || state.voice.threadId == id && state.voice.phase != VoicePhase.Idle
+            if (!low || inUse) {
+                DisposableEffect(Unit) { onDispose { typing = false } }
+                Composer(
+                    state = state,
+                    thread = thread,
+                    agentName = agentName,
+                    banner = statusBanner.takeUnless { low },
+                    asking = asks.isNotEmpty(),
+                    now = now,
+                    controller = controller,
+                    onOpenPicture = onPicture,
+                    onSent = { following = true },
                     onStop = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        controller.stopTurn()
+                        controller.stopTurn(id)
                     },
+                    modifier = Modifier.onFocusChanged { typing = it.hasFocus },
                 )
             }
+        },
+    )
+}
 
-            val asks = transcript?.live?.asks.orEmpty()
-            if (asks.isNotEmpty()) {
-                AskCard(asks = asks, onAnswer = controller::answerAsk)
+/**
+ * The foot gets what it needs, a question as much as leaves a strip of the transcript, and the transcript the rest.
+ * Where there is not enough for both the question gets all of it. The notice lies over the end of the transcript, and
+ * over the question when nothing is left of that.
+ */
+@Composable
+private fun AskLayout(
+    transcript: @Composable () -> Unit,
+    notice: @Composable () -> Unit,
+    ask: @Composable () -> Unit,
+    foot: @Composable () -> Unit,
+    modifier: Modifier,
+) {
+    Layout(contents = listOf(transcript, ask, foot, notice), modifier = modifier) { (above, middle, below, over), constraints ->
+        val wide = constraints.copy(minWidth = 0, minHeight = 0)
+        val feet = below.map { it.measure(wide) }
+        val left = (constraints.maxHeight - feet.sumOf { it.height }).coerceAtLeast(0)
+        val most = maxOf(left - 72.dp.roundToPx(), minOf(left, 288.dp.roundToPx())).coerceAtMost(480.dp.roundToPx())
+        val cards = middle.map { it.measure(wide.copy(maxHeight = most)) }
+        val rest = (left - cards.sumOf { it.height }).coerceAtLeast(0)
+        val lists = above.map { it.measure(constraints.copy(minHeight = rest, maxHeight = rest)) }
+        val notices = over.map { it.measure(wide) }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            lists.forEach { it.place(0, 0) }
+            var y = rest
+            for (part in cards + feet) {
+                part.place(0, y)
+                y += part.height
             }
-
-            // Quick replies + Next-prompt suggestion chips
-            val voiceForHere = state.voice.takeIf { it.threadId == thread?.id && it.phase != VoicePhase.Idle }
-            val canReply = state.isConnected &&
-                !state.openingThread &&
-                thread?.state is ThreadState.Idle &&
-                transcript != null &&
-                asks.isEmpty() &&
-                state.draftLoaded &&
-                voiceForHere?.active != true &&
-                state.draft.mine.isEmpty &&
-                state.waitingSends.isEmpty()
-
-            val suggestion = thread?.suggestion?.takeIf {
-                state.nextPromptEnabled && state.dismissedSuggestionTurn != it.turn && canReply
-            }
-            val quickReplies = if (canReply && state.quickRepliesEnabled) state.quickReplies else emptyList()
-
-            if (suggestion != null || quickReplies.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (suggestion != null) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(palette.mine)
-                                .border(1.dp, palette.link.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
-                                .clickable { controller.acceptSuggestion(suggestion.text) }
-                                .padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = suggestion.text,
-                                color = palette.link,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 260.dp),
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Dismiss suggestion",
-                                tint = palette.link,
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .clickable { controller.dismissSuggestion(suggestion.turn) },
-                            )
-                        }
-                    }
-                    for (qr in quickReplies) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(palette.raised)
-                                .border(
-                                    1.dp,
-                                    if (qr.pinned) palette.focus else palette.line,
-                                    RoundedCornerShape(18.dp),
-                                )
-                                .combinedClickable(
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        following = true
-                                        controller.sendDraft(quickReplyText = qr.text)
-                                    },
-                                    onLongClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        controller.acceptSuggestion(qr.text)
-                                    },
-                                )
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                        ) {
-                            Text(
-                                text = qr.text,
-                                color = palette.text,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Composer Card
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(palette.raised)
-                    .border(1.dp, palette.line, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (state.draft.why.isNotBlank()) {
-                    Text(
-                        text = state.draft.why,
-                        color = palette.fault,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
-                }
-
-                if (state.draft.mine.pictures.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        for (pic in state.draft.mine.pictures) {
-                            PictureThumb(
-                                picture = pic,
-                                peekCached = controller.pictureCache::peek,
-                                loadBitmap = controller::loadPicture,
-                                onClick = { lightboxPicture = pic },
-                                modifier = Modifier.height(72.dp),
-                            )
-                        }
-                    }
-                }
-
-                if (voiceForHere != null) {
-                    VoiceBar(
-                        voice = voiceForHere,
-                        now = now,
-                        onStop = controller::stopVoice,
-                        onRetry = controller::retryVoice,
-                        onCancel = controller::cancelVoice,
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(vertical = 10.dp, horizontal = 4.dp),
-                    ) {
-                        if (state.draft.mine.text.isEmpty()) {
-                            Text(
-                                text = suggestion?.text ?: "Message $agentName",
-                                color = palette.text3,
-                                fontSize = state.preferences.proseSp.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        BasicTextField(
-                            state = composerState,
-                            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 6),
-                            textStyle = TextStyle(
-                                fontFamily = InterFontFamily,
-                                fontSize = state.preferences.proseSp.sp,
-                                lineHeight = (state.preferences.proseSp * 1.45f).sp,
-                                color = palette.text,
-                            ),
-                            cursorBrush = SolidColor(palette.focus),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-
-                    if (state.dictationAvailable) {
-                        val isListening = voiceForHere?.phase == VoicePhase.Listening
-                        val micBusy = voiceForHere?.phase == VoicePhase.Writing
-                        IconButton(
-                            onClick = {
-                                if (isListening) {
-                                    controller.stopVoice()
-                                } else {
-                                    val granted = ContextCompat.checkSelfPermission(
-                                        context,
-                                        Manifest.permission.RECORD_AUDIO,
-                                    ) == PackageManager.PERMISSION_GRANTED
-                                    if (granted) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        controller.toggleVoice()
-                                    } else {
-                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                    }
-                                }
-                            },
-                            enabled = !micBusy,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isListening) palette.faultGround else palette.well),
-                        ) {
-                            Icon(
-                                imageVector = if (isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                                contentDescription = if (isListening) "Stop dictation" else "Dictate",
-                                tint = if (isListening) palette.fault else palette.text2,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-
-                    val canSend = !state.draft.mine.isBlank && voiceForHere?.active != true
-                    IconButton(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            following = true
-                            controller.sendDraft()
-                        },
-                        enabled = canSend,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (canSend) palette.primary else palette.fill),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Send message",
-                            tint = if (canSend) palette.onPrimary else palette.text3,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-            }
+            notices.forEach { it.place((constraints.maxWidth - it.width) / 2, (rest - it.height).coerceAtLeast(0)) }
         }
     }
+}
 
-    val openPic = lightboxPicture
-    if (openPic != null) {
-        FullScreenPictureDialog(
-            picture = openPic,
-            peekCached = controller.pictureCache::peek,
-            loadBitmap = controller::loadPicture,
-            onDismiss = { lightboxPicture = null },
-        )
+/** More than any row is tall, so that a list which is asked for it ends where the last row ends. */
+private const val PastTheEnd = 1_000_000
+
+private fun findIn(rows: List<TranscriptRow>, query: String): List<Int> {
+    val needle = query.trim().lowercase()
+    if (needle.isEmpty()) return emptyList()
+    return rows.mapIndexedNotNull { at, row ->
+        val text = when (row) {
+            is TranscriptRow.MessageRow -> row.prompt.text
+            is TranscriptRow.AnswerRow -> row.text
+            is TranscriptRow.CallRow -> {
+                val tool = (row.item.content as? Content.ToolCall)?.tool
+                "${tool?.label.orEmpty()} ${tool?.detail.orEmpty()} ${tool?.note.orEmpty()}"
+            }
+            is TranscriptRow.SaidRow -> row.text
+            is TranscriptRow.FailureRow -> "${row.title} ${row.text} ${row.detail.orEmpty()}"
+            is TranscriptRow.DividerRow -> row.text
+            else -> ""
+        }
+        at.takeIf { text.lowercase().contains(needle) }
     }
 }
 
 @Composable
-private fun StatusBannerBar(
-    banner: StatusBanner,
-    onStop: () -> Unit,
-) {
+private fun ToTheEnd(modifier: Modifier, onClick: () -> Unit) {
     val palette = BattlecruiserTheme.palette
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = palette.raised,
+        border = BorderStroke(1.dp, palette.edge),
+        modifier = modifier.padding(12.dp),
     ) {
-        StatusMark(kind = banner.mark, size = 14.dp)
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = banner.text,
-                color = palette.colorForMark(banner.mark),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                style = TextStyle(fontFeatureSettings = "tnum"),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ArrowDownward,
+                contentDescription = null,
+                tint = palette.text,
+                modifier = Modifier.size(16.dp),
             )
-            if (banner.detail.isNotBlank()) {
-                Text(
-                    text = banner.detail,
-                    color = palette.text2,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        if (banner.canStop) {
-            OutlinedButton(
-                onClick = onStop,
-                shape = RoundedCornerShape(8.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                modifier = Modifier.heightIn(min = 38.dp),
-            ) {
-                Text("Stop", color = palette.text, fontSize = 13.sp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun VoiceBar(
-    voice: VoiceState,
-    now: Long,
-    onStop: () -> Unit,
-    onRetry: () -> Unit,
-    onCancel: () -> Unit,
-) {
-    val palette = BattlecruiserTheme.palette
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (voice.phase == VoicePhase.Failed) palette.faultGround else palette.well)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        when (voice.phase) {
-            VoicePhase.Listening -> {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(palette.fault),
-                )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = "Listening ${Formatter.running(now - voice.startedAt)}",
-                            color = palette.text,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            style = TextStyle(fontFeatureSettings = "tnum"),
-                        )
-                        // Live audio meter bars driven directly by AudioRecord RMS.
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            val bars = 8
-                            for (i in 0 until bars) {
-                                val threshold = (i + 1) / bars.toFloat()
-                                val lit = voice.level >= threshold * 0.85f
-                                Box(
-                                    modifier = Modifier
-                                        .width(3.dp)
-                                        .height((6 + i * 1.5f).dp)
-                                        .clip(RoundedCornerShape(1.5.dp))
-                                        .background(if (lit) palette.fault else palette.line),
-                                )
-                            }
-                        }
-                    }
-                    if (voice.mutedWarning) {
-                        Text(
-                            text = "No sound heard. Check if your microphone is muted.",
-                            color = palette.ask,
-                            fontSize = 12.sp,
-                        )
-                    }
-                }
-                Text(
-                    text = "Cancel",
-                    color = palette.text2,
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onCancel)
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                )
-                Text(
-                    text = "Done",
-                    color = palette.primary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onStop)
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                )
-            }
-            VoicePhase.Writing -> {
-                Text(
-                    text = "Writing it down…",
-                    color = palette.working,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "Cancel",
-                    color = palette.text2,
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onCancel)
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                )
-            }
-            VoicePhase.Failed -> {
-                Text(
-                    text = voice.error,
-                    color = palette.fault,
-                    fontSize = 12.sp,
-                    modifier = Modifier.weight(1f),
-                )
-                if (voice.hasRetryAudio) {
-                    Text(
-                        text = "Try again",
-                        color = palette.primary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onRetry)
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                    )
-                }
-                Text(
-                    text = "Close",
-                    color = palette.text2,
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onCancel)
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                )
-            }
-            VoicePhase.Idle -> {}
+            Text("To the end", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
     }
 }
@@ -1060,18 +505,23 @@ private fun TranscriptRowView(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Text(waitLabel, color = palette.text3, fontSize = 12.sp)
+                            Text(
+                                text = waitLabel,
+                                color = palette.text3,
+                                fontSize = 12.sp,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
                             if (row.pendingState != "here" && row.request != null) {
-                                Text(
-                                    text = "Take back",
-                                    color = palette.link,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
+                                Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .clickable { onTakeBack(row.request, row.prompt) }
-                                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                                )
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable(role = Role.Button) { onTakeBack(row.request, row.prompt) }
+                                        .heightIn(min = Touch)
+                                        .padding(horizontal = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("Take back", color = palette.link, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                }
                             }
                         }
                     }
@@ -1108,7 +558,8 @@ private fun TranscriptRowView(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
                     .clickable { onToggleFold(row.key) }
-                    .padding(vertical = 8.dp, horizontal = 2.dp),
+                    .heightIn(min = Touch)
+                    .padding(horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -1156,7 +607,8 @@ private fun TranscriptRowView(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { onToggleFold(row.key) }
-                        .padding(vertical = 8.dp, horizontal = 2.dp),
+                        .heightIn(min = Touch)
+                        .padding(horizontal = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -1338,9 +790,10 @@ private fun TranscriptRowView(
                         Row(
                             modifier = Modifier
                                 .align(Alignment.End)
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { clipboard.setText(AnnotatedString(row.detail)) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(role = Role.Button) { clipboard.setText(AnnotatedString(row.detail)) }
+                                .heightIn(min = Touch)
+                                .padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
@@ -1394,7 +847,10 @@ private fun CallPartView(
             text = entry.error,
             color = palette.fault,
             fontSize = 12.sp,
-            modifier = Modifier.clickable { onEnsureBody(itemId, partIndex, part.bytes) },
+            modifier = Modifier
+                .clickable(role = Role.Button) { onEnsureBody(itemId, partIndex, part.bytes) }
+                .heightIn(min = Touch)
+                .wrapContentHeight(),
         )
         return
     }

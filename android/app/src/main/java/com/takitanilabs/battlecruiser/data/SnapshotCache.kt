@@ -18,6 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Instant-paint disk cache of the last known `Shell` per paired host so cold start shows real threads immediately.
+ * Reading and writing take a while with thousands of threads, so never call it on the UI thread.
  */
 class SnapshotCache(context: Context) {
     private val dir = File(context.cacheDir, "snapshots").apply { mkdirs() }

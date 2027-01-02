@@ -8,12 +8,13 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.content.ContextCompat
 import com.takitanilabs.battlecruiser.BattlecruiserApp
+import com.takitanilabs.battlecruiser.nav.OpenCounts
 import com.takitanilabs.battlecruiser.net.LinkState
-import com.takitanilabs.battlecruiser.proto.ThreadState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -56,26 +57,9 @@ class BattlecruiserService : Service() {
 
         app.controller.ensureConnected()
         scope.launch {
-            app.controller.uiState
-                .map { st ->
-                    val host = st.activeHost?.label ?: "Battlecruiser"
-                    val openThreads = st.threads.values.filter { it.closed == null }
-                    val needsYou = openThreads.count { it.needsYou }
-                    val working = openThreads.count { it.state is ThreadState.Working }
-                    val subtitle = when (st.linkState) {
-                        is LinkState.Connected -> buildList {
-                            if (needsYou > 0) add("$needsYou waiting for you")
-                            if (working > 0) add("$working working")
-                            if (isEmpty()) add("Connected")
-                        }.joinToString(" · ")
-                        is LinkState.Connecting -> "Connecting…"
-                        is LinkState.Reconnecting -> "Reconnecting…"
-                        LinkState.AuthLost -> "Pairing expired — open app"
-                        is LinkState.ProtocolMismatch -> "Update needed — open app"
-                        LinkState.Disconnected -> "Disconnected"
-                    }
-                    host to subtitle
-                }
+            val link = app.controller.uiState.map { it.activeHost?.label to it.linkState }.distinctUntilChanged()
+            val counts = app.controller.navigator.index.map { it.counts }.distinctUntilChanged()
+            combine(link, counts) { (host, state), open -> (host ?: "Battlecruiser") to subtitle(state, open) }
                 .distinctUntilChanged()
                 .collect { (host, subtitle) ->
                     val notif = NotificationHelper.buildConnectionNotification(this@BattlecruiserService, host, subtitle)
@@ -83,6 +67,19 @@ class BattlecruiserService : Service() {
                     mgr?.notify(NotificationHelper.FOREGROUND_ID, notif)
                 }
         }
+    }
+
+    private fun subtitle(state: LinkState, counts: OpenCounts): String = when (state) {
+        is LinkState.Connected -> buildList {
+            if (counts.waiting > 0) add("${counts.waiting} waiting for you")
+            if (counts.working > 0) add("${counts.working} working")
+            if (isEmpty()) add("Connected")
+        }.joinToString(" · ")
+        is LinkState.Connecting -> "Connecting…"
+        is LinkState.Reconnecting -> "Reconnecting…"
+        LinkState.AuthLost -> "Pairing expired. Open the app"
+        is LinkState.ProtocolMismatch -> "Update needed. Open the app"
+        LinkState.Disconnected -> "Disconnected"
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

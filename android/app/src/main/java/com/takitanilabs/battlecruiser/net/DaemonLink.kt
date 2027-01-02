@@ -39,6 +39,9 @@ sealed interface LinkState {
     data class ProtocolMismatch(val daemonProto: Int, val daemonBuild: String) : LinkState
 }
 
+/** What a computer said on its own, and by which pairing. A new pairing of the same computer starts over. */
+data class Push(val host: HostConfig, val msg: ServerMsg)
+
 /**
  * Persistent, auto-reconnecting WebSocket transport speaking `bc-proto` v38+ to `battlecruiserd`.
  * Guarantees in-order push delivery and cancels all pending calls immediately on drop.
@@ -46,7 +49,7 @@ sealed interface LinkState {
 class DaemonLink(
     private val http: OkHttpClient,
     private val scope: CoroutineScope,
-    private val onConnected: () -> Unit,
+    private val onConnected: (hostId: String) -> Unit,
 ) {
     companion object {
         private const val INITIAL_BACKOFF_MS = 400L
@@ -58,8 +61,8 @@ class DaemonLink(
     private val _state = MutableStateFlow<LinkState>(LinkState.Disconnected)
     val state: StateFlow<LinkState> = _state.asStateFlow()
 
-    private val pushChannel = Channel<ServerMsg>(capacity = 2048, onBufferOverflow = BufferOverflow.SUSPEND)
-    val pushes: Flow<ServerMsg> = pushChannel.receiveAsFlow()
+    private val pushChannel = Channel<Push>(capacity = 2048, onBufferOverflow = BufferOverflow.SUSPEND)
+    val pushes: Flow<Push> = pushChannel.receiveAsFlow()
 
     private val callIdSeq = AtomicLong(1L)
     private val inFlight = ConcurrentHashMap<Long, CompletableDeferred<CallResult<Reply>>>()
@@ -78,8 +81,7 @@ class DaemonLink(
 
     fun connect(target: HostConfig) {
         synchronized(lock) {
-            val sameHost = host?.id == target.id && host?.token == target.token && host?.secret == target.secret
-            if (sameHost && active && (socket != null || reconnectJob?.isActive == true)) {
+            if (host == target && active && (socket != null || reconnectJob?.isActive == true)) {
                 return
             }
             host = target
@@ -145,9 +147,9 @@ class DaemonLink(
             val res = withTimeoutOrNull(waitMs) {
                 call(DaemonCall.Close(0L))
             }
-            if (res == null && host?.id == current.id && active) {
+            if (res == null && host == current && active) {
                 synchronized(lock) {
-                    if (active && host?.id == current.id) {
+                    if (active && host == current) {
                         openLocked()
                     }
                 }
@@ -155,8 +157,12 @@ class DaemonLink(
         }
     }
 
-    suspend fun call(call: DaemonCall): CallResult<Reply> {
-        val ws = socket ?: return CallResult.Disconnected
+    /** With a `hostId` only to that computer, and never to the one that is connected by now instead. */
+    suspend fun call(call: DaemonCall, hostId: String? = null): CallResult<Reply> {
+        val ws = synchronized(lock) {
+            // Before the welcome a call would arrive ahead of the greeting, and the daemon hangs up.
+            socket.takeIf { _state.value is LinkState.Connected && (hostId == null || host?.id == hostId) }
+        } ?: return CallResult.Disconnected
         val id = callIdSeq.getAndIncrement()
         val deferred = CompletableDeferred<CallResult<Reply>>()
         inFlight[id] = deferred
@@ -236,7 +242,7 @@ class DaemonLink(
                             triedProtos.clear()
                             _state.value = LinkState.Connected(msg.build, activeProto)
                         }
-                        onConnected()
+                        onConnected(target.id)
                     }
                     is ServerMsg.Refused -> {
                         var retry = false
@@ -264,7 +270,7 @@ class DaemonLink(
                         inFlight.remove(msg.id)?.complete(msg.result)
                     }
                     else -> {
-                        pushChannel.trySend(msg)
+                        pushChannel.trySend(Push(target, msg))
                     }
                 }
             }

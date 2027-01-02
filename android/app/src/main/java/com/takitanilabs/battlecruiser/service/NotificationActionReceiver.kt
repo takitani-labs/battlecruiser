@@ -9,15 +9,15 @@ import com.takitanilabs.battlecruiser.BattlecruiserApp
 class NotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != NotificationHelper.ACTION_INLINE_REPLY) return
-        val threadId = intent.getLongExtra(NotificationHelper.EXTRA_THREAD_ID, 0L)
+        val at = ThreadAddress.parse(intent.dataString) ?: return
         val accountId = intent.getLongExtra(NotificationHelper.EXTRA_ACCOUNT_ID, 0L)
-        if (threadId <= 0L || accountId <= 0L) return
-        val results = RemoteInput.getResultsFromIntent(intent) ?: return
-        val replyText = results.getCharSequence(NotificationHelper.KEY_INLINE_REPLY)?.toString()?.trim()
-            ?.takeIf { it.isNotEmpty() } ?: return
+        if (accountId <= 0L) return
+        val reply = RemoteInput.getResultsFromIntent(intent)
+            ?.getCharSequence(NotificationHelper.KEY_INLINE_REPLY)?.toString() ?: return
 
         val app = context.applicationContext as? BattlecruiserApp ?: return
-        app.controller.sendInlineReply(threadId = threadId, accountId = accountId, text = replyText)
-        NotificationHelper.cancelThread(context, threadId)
+        // Android may stop the process as soon as this returns, so it waits for the answer for a moment.
+        val pending = goAsync()
+        app.controller.sendInlineReply(at, accountId, reply, done = pending::finish)
     }
 }

@@ -8,19 +8,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -30,18 +30,14 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +48,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.takitanilabs.battlecruiser.BuildConfig
@@ -61,11 +59,13 @@ import com.takitanilabs.battlecruiser.data.AppPreferences
 import com.takitanilabs.battlecruiser.net.LinkState
 import com.takitanilabs.battlecruiser.proto.Protocol
 import com.takitanilabs.battlecruiser.service.NotificationHelper
+import com.takitanilabs.battlecruiser.ui.components.AppSheet
+import com.takitanilabs.battlecruiser.ui.components.BarButton
+import com.takitanilabs.battlecruiser.ui.components.TabularNumbers
 import com.takitanilabs.battlecruiser.ui.theme.BattlecruiserTheme
 import com.takitanilabs.battlecruiser.ui.theme.ThemeScheme
 import com.takitanilabs.battlecruiser.ui.theme.paletteFor
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsSheet(
     state: UiState,
@@ -74,24 +74,16 @@ fun SettingsSheet(
 ) {
     val palette = BattlecruiserTheme.palette
     val prefs = state.preferences
-    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = palette.raised,
-        contentColor = palette.text,
-    ) {
+    AppSheet(title = "Settings", onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("Settings", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = palette.text)
-
             // Theme picker
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Theme", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = palette.text2)
@@ -106,15 +98,18 @@ fun SettingsSheet(
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(preview.display)
                                     .border(
                                         width = if (selected) 2.dp else 1.dp,
-                                        color = if (selected) palette.focus else palette.line,
-                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (selected) palette.focus else palette.edge,
+                                        shape = RoundedCornerShape(12.dp),
                                     )
-                                    .clickable { onUpdatePrefs { it.copy(theme = scheme) } }
-                                    .padding(10.dp),
+                                    .selectable(selected = selected, role = Role.RadioButton) {
+                                        onUpdatePrefs { it.copy(theme = scheme) }
+                                    }
+                                    .heightIn(min = 56.dp)
+                                    .padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -123,12 +118,25 @@ fun SettingsSheet(
                                     Box(Modifier.size(10.dp).clip(CircleShape).background(preview.ask))
                                     Box(Modifier.size(10.dp).clip(CircleShape).background(preview.title))
                                 }
-                                Text(
-                                    text = scheme.label,
-                                    color = preview.text,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = scheme.label,
+                                        color = preview.text,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = preview.text,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -143,34 +151,33 @@ fun SettingsSheet(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("Text size", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = palette.text)
-                    Text("Conversation, composer and code", fontSize = 12.sp, color = palette.text2)
+                    Text("Conversation, composer and code", fontSize = 13.sp, color = palette.text2)
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    OutlinedButton(
+                    BarButton(
+                        icon = Icons.Rounded.Remove,
+                        label = "Smaller text",
                         onClick = { onUpdatePrefs { it.copy(proseSp = (it.proseSp - 1).coerceAtLeast(12)) } },
                         enabled = prefs.proseSp > 12,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.heightIn(min = 44.dp),
-                    ) {
-                        Text("−", fontSize = 18.sp, color = palette.text)
-                    }
+                        tint = palette.text,
+                    )
                     Text(
                         text = "${prefs.proseSp} sp",
-                        fontSize = 14.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
                         color = palette.text,
+                        style = TabularNumbers,
                     )
-                    OutlinedButton(
+                    BarButton(
+                        icon = Icons.Rounded.Add,
+                        label = "Larger text",
                         onClick = { onUpdatePrefs { it.copy(proseSp = (it.proseSp + 1).coerceAtMost(20)) } },
                         enabled = prefs.proseSp < 20,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.heightIn(min = 44.dp),
-                    ) {
-                        Text("+", fontSize = 18.sp, color = palette.text)
-                    }
+                        tint = palette.text,
+                    )
                 }
             }
 
@@ -184,10 +191,10 @@ fun SettingsSheet(
             )
 
             SettingSwitchRow(
-                title = "Group threads by project",
-                subtitle = "Foldable sections in the thread list",
-                checked = prefs.groupByProject,
-                onCheckedChange = { v -> onUpdatePrefs { it.copy(groupByProject = v) } },
+                title = "Show conversation tabs",
+                subtitle = "The open threads of a project in a row above the conversation",
+                checked = prefs.conversationTabs,
+                onCheckedChange = { v -> onUpdatePrefs { it.copy(conversationTabs = v) } },
             )
 
             HorizontalDivider(color = palette.line)
@@ -203,13 +210,10 @@ fun SettingsSheet(
                 color = palette.text3,
                 fontSize = 12.sp,
             )
-
-            Spacer(Modifier.height(12.dp))
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotificationsSheet(
     state: UiState,
@@ -219,7 +223,6 @@ fun NotificationsSheet(
     val palette = BattlecruiserTheme.palette
     val context = LocalContext.current
     val prefs = state.preferences
-    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     var permissionDenied by remember { mutableStateOf(false) }
 
     val notifPermLauncher = rememberLauncherForActivityResult(
@@ -233,21 +236,15 @@ fun NotificationsSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = palette.raised,
-        contentColor = palette.text,
-    ) {
+    AppSheet(title = "Notifications", onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Notifications", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = palette.text)
-
             SettingSwitchRow(
                 title = "Live background connection",
                 subtitle = "Keeps a direct Tailscale WebSocket open for instant alerts and inline replies without Google push relays.",
@@ -297,18 +294,15 @@ fun NotificationsSheet(
                     }
                     runCatching { context.startActivity(intent) }
                 },
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
                 Text("Android notification channels", color = palette.text)
             }
-
-            Spacer(Modifier.height(8.dp))
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ComputersSheet(
     state: UiState,
@@ -319,33 +313,30 @@ fun ComputersSheet(
 ) {
     val palette = BattlecruiserTheme.palette
     val uriHandler = LocalUriHandler.current
-    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = palette.raised,
-        contentColor = palette.text,
-    ) {
+    AppSheet(title = "Computers", onDismiss = onDismiss) { sheet ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Computers", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = palette.text)
-
             for (host in state.hosts) {
                 val active = host.id == state.activeHost?.id
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (active) palette.selected else palette.display)
-                        .border(1.dp, if (active) palette.focus else palette.line, RoundedCornerShape(10.dp))
-                        .clickable { onSelectHost(host.id) }
-                        .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (active) palette.selected else palette.raised)
+                        .border(1.dp, if (active) palette.focus else palette.line, RoundedCornerShape(12.dp))
+                        .selectable(selected = active, role = Role.RadioButton) {
+                            onSelectHost(host.id)
+                            sheet.close()
+                        }
+                        .heightIn(min = 60.dp)
+                        .padding(start = 12.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -357,30 +348,31 @@ fun ComputersSheet(
                     )
                     Column(Modifier.weight(1f)) {
                         Text(host.label, color = palette.text, fontWeight = FontWeight.Medium, fontSize = 15.sp)
-                        Text(host.baseUrl, color = palette.text3, fontSize = 12.sp)
-                    }
-                    IconButton(onClick = { runCatching { uriHandler.openUri(host.baseUrl) } }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = "Open web PWA in browser",
-                            tint = palette.text2,
-                            modifier = Modifier.size(18.dp),
+                        Text(
+                            text = host.baseUrl,
+                            color = palette.text3,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    IconButton(onClick = { onRemoveHost(host.id) }) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Remove computer",
-                            tint = palette.fault,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    BarButton(
+                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        label = "Open ${host.label} in the browser",
+                        onClick = { runCatching { uriHandler.openUri(host.baseUrl) } },
+                    )
+                    BarButton(
+                        icon = Icons.Rounded.DeleteOutline,
+                        label = "Remove ${host.label}",
+                        onClick = { onRemoveHost(host.id) },
+                        tint = palette.fault,
+                    )
                 }
             }
 
             Button(
                 onClick = onPairNew,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = palette.primary,
@@ -391,8 +383,6 @@ fun ComputersSheet(
                 Spacer(Modifier.size(6.dp))
                 Text("Pair another computer")
             }
-
-            Spacer(Modifier.height(8.dp))
         }
     }
 }
@@ -408,15 +398,15 @@ private fun SettingSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 4.dp),
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = palette.text2, fontSize = 12.sp, lineHeight = 17.sp)
+            Text(subtitle, color = palette.text2, fontSize = 13.sp, lineHeight = 18.sp)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }

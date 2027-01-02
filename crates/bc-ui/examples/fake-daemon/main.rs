@@ -5,7 +5,7 @@
 //!     [--folders N] [--subagents N] [--pictures N] [--bare] [--no-accounts] [--agents] [--hurry] [--busy] [--picture FILE]
 //!     [--first-run] [--new-accounts N] [--phone on|blocked] [--phones N] [--here N] [--visits SECONDS]
 //!     [--code-lasts SECONDS] [--sessions N] [--sessions-take SECONDS] [--closed N] [--snoozed N] [--tabs N] [--tabs-take SECONDS]
-//!     [--mute] [--newer N] [--stopped N]
+//!     [--mute] [--newer N] [--stopped N] [--project-grid PROJECTSxTHREADS]
 //!
 //! `--threads 0` leaves the projects, `--bare` only the accounts. With `--agents` there are fifteen accounts of eight
 //! agents, and threads of Codex in every state. Thread 11 stops only by force. A message with "full disk" can't start
@@ -21,7 +21,11 @@
 //! Thread 22 has several pages of prompts, including pictures and unsent text.
 //! The agent of thread 3 opened threads 19, 28 and 37.
 //! There are 40 sessions to continue, or as many as `--sessions` says, and to list them or to read one takes as long as
-//! `--sessions-take` says. `--closed` threads were closed, the ones used longest ago.
+//! `--sessions-take` says. `--closed` threads were closed, the ones used longest ago, and the `--snoozed` ones after them
+//! were snoozed.
+//!
+//! `--project-grid 200x50` adds 200 projects with 50 threads each, all older than the other threads. With `200x0` the
+//! projects are empty.
 //!
 //! Chrome lists 24 tabs or `--tabs N`, after `--tabs-take SECONDS`. The archive is slow and the blank tab has no text.
 //!
@@ -202,19 +206,23 @@ fn main() -> std::io::Result<()> {
     if !world.threads.is_empty() {
         data::past::some(&mut world);
     }
-    let mut oldest: Vec<_> = world.threads.values_mut().collect();
-    oldest.sort_by_key(|t| (t.state != State::Idle, t.returned));
-    let closed_count = number("--closed").unwrap_or(0);
-    let snoozed_count = number("--snoozed").unwrap_or(0);
-    let mut oldest = oldest.into_iter();
-    for (n, thread) in oldest.by_ref().take(closed_count).enumerate() {
-        thread.unseen = false;
-        thread.closed = Some(now() - 7 * 60_000 * (n as Millis + 1));
+    if let Some(at) = args.iter().position(|a| a == "--project-grid") {
+        let Some((projects, threads)) = args.get(at + 1).and_then(|size| data::grid::size(size))
+        else {
+            eprintln!("--project-grid needs a size such as 200x50");
+            std::process::exit(1);
+        };
+        if world.accounts.is_empty() {
+            eprintln!("--project-grid needs accounts, so leave out --no-accounts");
+            std::process::exit(1);
+        }
+        data::grid::add(&mut world, projects, threads);
     }
-    for (n, thread) in oldest.take(snoozed_count).enumerate() {
-        thread.unseen = false;
-        thread.snoozed = Some(now() - 11 * 60_000 * (n as Millis + 1));
-    }
+    tuck_away(
+        &mut world,
+        number("--closed").unwrap_or(0),
+        number("--snoozed").unwrap_or(0),
+    );
     let idle = world.threads.values_mut();
     let idle = idle.filter(|t| t.state == State::Idle && t.is_open());
     let mut idle: Vec<_> = idle.collect();
@@ -264,6 +272,21 @@ fn main() -> std::io::Result<()> {
         thread::spawn(move || serve(stream, &world));
     }
     Ok(())
+}
+
+/// The oldest of those that rest are closed, and the next ones snoozed.
+fn tuck_away(world: &mut World, closed: usize, snoozed: usize) {
+    let mut oldest: Vec<_> = world.threads.values_mut().collect();
+    oldest.sort_by_key(|t| (t.state != State::Idle, t.returned));
+    let mut oldest = oldest.into_iter();
+    for (n, thread) in oldest.by_ref().take(closed).enumerate() {
+        thread.unseen = false;
+        thread.closed = Some(now() - 7 * 60_000 * (n as Millis + 1));
+    }
+    for (n, thread) in oldest.take(snoozed).enumerate() {
+        thread.unseen = false;
+        thread.snoozed = Some(now() - 11 * 60_000 * (n as Millis + 1));
+    }
 }
 
 fn lock(world: &Arc<Mutex<World>>) -> MutexGuard<'_, World> {
@@ -1635,6 +1658,118 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_project_grid_comes_beside_the_sample_threads() {
+        assert_eq!(data::grid::size("200x50"), Some((200, 50)));
+        assert_eq!(data::grid::size("200x0"), Some((200, 0)));
+        for wrong in ["", "200", "x50", "200x", "200x50x2", "-1x5"] {
+            assert_eq!(data::grid::size(wrong), None, "{wrong}");
+        }
+        let plain = data::world(40, 400, 0, 100, 0, false, false);
+        let mut world = data::world(40, 400, 0, 100, 0, false, false);
+        data::grid::add(&mut world, 60, 30);
+        assert_eq!(world.projects.len(), plain.projects.len() + 60);
+        assert_eq!(world.threads.len(), 40 + 60 * 30);
+        let shape = |world: &World, id: &ThreadId| {
+            let thread = &world.threads[id];
+            let page = &world.transcripts[id].page;
+            (
+                thread.title.clone(),
+                thread.needs_you(),
+                thread.opened_by,
+                page.turns.len(),
+                page.more,
+            )
+        };
+        for id in plain.threads.keys() {
+            assert_eq!(shape(&world, id), shape(&plain, id), "{id:?}");
+        }
+        for child in [19, 28, 37] {
+            assert_eq!(world.threads[&ThreadId(child)].opened_by, Some(ThreadId(3)));
+        }
+
+        let mut ids: BTreeSet<i64> = world.projects.iter().map(|p| p.id.0).collect();
+        assert_eq!(ids.len(), world.projects.len());
+        // A thread and a project may share a number only where the samples already do.
+        let grid = world.threads.keys().filter(|id| id.0 > 1000);
+        assert!(grid.clone().all(|id| ids.insert(id.0)));
+        assert_eq!(grid.count(), 60 * 30);
+        let paths: BTreeSet<_> = world.projects.iter().map(|p| &p.path).collect();
+        assert_eq!(paths.len(), world.projects.len());
+        let names: BTreeSet<_> = world.projects.iter().map(|p| &p.name).collect();
+        assert_eq!(names.len(), world.projects.len() - 1);
+
+        let items = |of: &World, generated: bool| -> Vec<i64> {
+            let all = of.transcripts.iter();
+            let some =
+                all.filter(|(id, _)| of.threads.contains_key(id) && (id.0 > 1000) == generated);
+            some.flat_map(|(_, t)| t.page.items.iter().map(|i| i.id.0))
+                .collect()
+        };
+        let made = items(&world, true);
+        let unique: BTreeSet<_> = made.iter().collect();
+        assert_eq!(unique.len(), made.len());
+        assert!(items(&world, false).iter().all(|id| !unique.contains(id)));
+    }
+
+    #[test]
+    fn every_thread_of_a_project_grid_opens() {
+        let mut world = data::world(13, 20, 0, 60, 0, false, false);
+        data::grid::add(&mut world, 12, 11);
+        let (send, _heard) = channel();
+        let id = thread::current().id();
+        world.clients.insert(
+            id,
+            Client {
+                send,
+                watches: true,
+                open: BTreeSet::new(),
+                follows: HashMap::new(),
+            },
+        );
+        let made: Vec<_> = world
+            .threads
+            .keys()
+            .copied()
+            .filter(|t| t.0 > 1000)
+            .collect();
+        assert_eq!(made.len(), 12 * 11);
+        for thread in made {
+            let Ok(Reply::Opened(open)) = world.call(id, Call::Open { thread }).0 else {
+                panic!("{thread:?}");
+            };
+            assert_eq!((open.page.turns.len(), open.live.asks.len()), (1, 0));
+            assert!(open.page.items.len() >= 3);
+            assert_eq!(world.call(id, Call::Close { thread }).0, Ok(Reply::Done));
+        }
+
+        let mut empty = data::world(13, 20, 0, 60, 0, false, false);
+        data::grid::add(&mut empty, 200, 0);
+        assert_eq!((empty.projects.len(), empty.threads.len()), (209, 13));
+    }
+
+    #[test]
+    fn closing_and_snoozing_start_with_the_oldest_of_a_project_grid() {
+        let mut world = data::world(40, 20, 0, 60, 0, false, false);
+        data::grid::add(&mut world, 20, 30);
+        tuck_away(&mut world, 177, 3);
+        let all = || world.threads.values();
+        assert_eq!(all().filter(|t| t.closed.is_some()).count(), 177);
+        assert_eq!(all().filter(|t| t.snoozed.is_some()).count(), 3);
+        assert!(all().filter(|t| !t.is_open()).all(|t| t.id.0 > 1000));
+
+        let mut world = data::world(40, 20, 0, 60, 0, false, false);
+        tuck_away(&mut world, 5, 2);
+        let mut closed: Vec<_> = world
+            .threads
+            .values()
+            .filter(|t| t.closed.is_some())
+            .map(|t| t.id.0)
+            .collect();
+        closed.sort();
+        assert_eq!(closed, [36, 37, 38, 39, 40]);
     }
 
     #[test]

@@ -23,6 +23,8 @@ enum class MarkKind {
     Done,
     Limit,
     Failed,
+    Snoozed,
+    Closed,
 }
 
 @Immutable
@@ -144,26 +146,32 @@ object Formatter {
     }
 
     /**
-     * Exact Battlecruiser sort order: open before closed (most recently closed first), needs_you first,
-     * then latest `returned`, then highest `id`.
+     * `Thread::order` of `bc-proto`: open before snoozed before closed, in the last two the latest first, then those that
+     * need the person, then latest `returned`, then highest `id`.
      */
     val threadOrder: Comparator<ThreadInfo> = Comparator { a, b ->
-        val aClosed = a.closed
-        val bClosed = b.closed
-        if ((aClosed != null) != (bClosed != null)) return@Comparator if (aClosed != null) 1 else -1
-        if (aClosed != null && bClosed != null) {
-            val c = bClosed.compareTo(aClosed)
-            if (c != 0) return@Comparator c
-        }
+        val bucket = bucket(a).compareTo(bucket(b))
+        if (bucket != 0) return@Comparator bucket
+        val tucked = (b.closed ?: b.snoozed ?: 0L).compareTo(a.closed ?: a.snoozed ?: 0L)
+        if (tucked != 0) return@Comparator tucked
         if (a.needsYou != b.needsYou) return@Comparator if (a.needsYou) -1 else 1
         val ret = b.returned.compareTo(a.returned)
         if (ret != 0) return@Comparator ret
         b.id.compareTo(a.id)
     }
 
+    private fun bucket(thread: ThreadInfo): Int = when {
+        thread.closed != null -> 2
+        thread.snoozed != null -> 1
+        else -> 0
+    }
+
     fun badge(thread: ThreadInfo, now: Long): ThreadBadge {
         if (thread.closed != null) {
-            return ThreadBadge("", MarkKind.None, "Closed ${age(now - thread.closed)}", bold = false)
+            return ThreadBadge("Closed", MarkKind.Closed, age(now - thread.closed), bold = false)
+        }
+        if (thread.snoozed != null) {
+            return ThreadBadge("Snoozed", MarkKind.Snoozed, age(now - thread.snoozed), bold = false)
         }
         val state = thread.state
         val bold = thread.unseen && (state is ThreadState.Failed || state is ThreadState.Background || state is ThreadState.Idle)

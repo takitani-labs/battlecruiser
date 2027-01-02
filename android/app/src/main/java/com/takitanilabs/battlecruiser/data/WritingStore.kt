@@ -32,7 +32,17 @@ data class OutgoingMessage(
     val prompt: Prompt,
     val isTakeBack: Boolean = false,
     val retried: Boolean = false,
+    /** Typed into a notification. It never touches the draft. */
+    val isInlineReply: Boolean = false,
+    /** Why the computer did not take this reply. It is kept for its words and not sent again. */
+    val refused: String? = null,
 )
+
+sealed interface InlineReply {
+    data class Queued(val message: OutgoingMessage) : InlineReply
+    data object Blank : InlineReply
+    data object TooLong : InlineReply
+}
 
 @Serializable
 private data class PersistedPicture(val id: String, val width: Int, val height: Int, val bytes: Long)
@@ -58,6 +68,8 @@ private data class PersistedOutboxItem(
     val prompt: PersistedPrompt,
     val isTakeBack: Boolean = false,
     val retried: Boolean = false,
+    val isInlineReply: Boolean = false,
+    val refused: String? = null,
 )
 
 @Serializable
@@ -131,8 +143,14 @@ object DraftMerge {
 class WritingStore(
     private val storageFile: File?,
     private val callDaemon: suspend (DaemonCall) -> CallResult<Reply>,
+    /** The computer took a reply, or said why not. A refused one stays until [told]. */
+    private val onInlineReply: (OutgoingMessage) -> Unit = {},
     private val onChanged: () -> Unit,
 ) {
+    companion object {
+        const val TOO_LONG = "This text is too long to send. Put it in a file and name the file."
+    }
+
     private val json = Json { ignoreUnknownKeys = true }
     private val lock = Any()
     private val drafts = LinkedHashMap<Long, DraftState>()
@@ -150,7 +168,15 @@ class WritingStore(
     fun isLoaded(threadId: Long): Boolean = synchronized(lock) { threadId in loaded }
 
     fun waitingSends(threadId: Long): List<OutgoingMessage> = synchronized(lock) {
-        outbox.filter { it.threadId == threadId && !it.isTakeBack }
+        outbox.filter { it.threadId == threadId && !it.isTakeBack && it.refused == null }
+    }
+
+    /** Replies that came back and that nobody was told about yet. */
+    fun refusedReplies(): List<OutgoingMessage> = synchronized(lock) { outbox.filter { it.refused != null } }
+
+    /** The person has the words of this refused reply now. */
+    fun told(item: OutgoingMessage) = synchronized(lock) {
+        if (outbox.removeAll { it.key == item.key }) persistLocked()
     }
 
     fun type(threadId: Long, mine: Prompt, why: String = "") {
@@ -199,7 +225,7 @@ class WritingStore(
             val d = drafts[threadId] ?: return
             if (d.next != null || DraftMerge.same(d.mine, d.was)) return
             if (d.mine.text.toByteArray(Charsets.UTF_8).size > Protocol.MAX_PROMPT_BYTES) return
-            if (outbox.any { it.threadId == threadId }) return
+            if (outbox.any { it.threadId == threadId && !it.isInlineReply }) return
             drafts[threadId] = d.copy(next = d.mine)
             persistLocked()
             d.was to d.mine
@@ -247,7 +273,7 @@ class WritingStore(
             if (mine.isBlank) return null
             if (mine.text.toByteArray(Charsets.UTF_8).size > Protocol.MAX_PROMPT_BYTES) {
                 drafts[threadId] = current.copy(
-                    why = "This text is too long to send. Put it in a file and name the file.",
+                    why = TOO_LONG,
                 )
                 persistLocked()
                 return@synchronized null
@@ -271,6 +297,29 @@ class WritingStore(
         return queued
     }
 
+    /** Queues exactly this text, with an empty `was` so that the computer keeps any draft it has. */
+    fun enqueueInlineReply(threadId: Long, accountId: Long, text: String): InlineReply {
+        if (text.isBlank()) return InlineReply.Blank
+        if (text.toByteArray(Charsets.UTF_8).size > Protocol.MAX_PROMPT_BYTES) return InlineReply.TooLong
+        val item = synchronized(lock) {
+            val request = UUID.randomUUID().toString()
+            OutgoingMessage(
+                key = "reply${System.currentTimeMillis()}.$request",
+                threadId = threadId,
+                request = request,
+                account = accountId,
+                was = Prompt(),
+                prompt = Prompt(text = text),
+                isInlineReply = true,
+            ).also {
+                outbox.add(it)
+                persistLocked()
+            }
+        }
+        onChanged()
+        return InlineReply.Queued(item)
+    }
+
     fun enqueueTakeBack(threadId: Long, request: String, prompt: Prompt): OutgoingMessage? {
         val queued = synchronized(lock) {
             if (outbox.any { it.isTakeBack && it.request == request }) return null
@@ -291,13 +340,15 @@ class WritingStore(
         return queued
     }
 
+    /** Every draft may have changed while the computer was away. Call it before one is loaded again. */
+    fun forgetLoaded() = synchronized(lock) { loaded.clear() }
+
     fun allQueuedForResume(): List<OutgoingMessage> = synchronized(lock) {
-        loaded.clear()
-        val updated = outbox.map { it.copy(retried = true) }
+        val updated = outbox.map { if (it.refused == null) it.copy(retried = true) else it }
         outbox.clear()
         outbox.addAll(updated)
         persistLocked()
-        updated
+        updated.filter { it.refused == null }
     }
 
     suspend fun deliver(item: OutgoingMessage, lostCheck: suspend () -> Boolean = { false }) {
@@ -315,6 +366,20 @@ class WritingStore(
         val answer = callDaemon(call)
         if (answer is CallResult.Disconnected) return
         if (answer is CallResult.Err && answer.error.code == "stopping") return
+        if (item.isInlineReply) {
+            val done = item.copy(refused = (answer as? CallResult.Err)?.error?.message)
+            val first = synchronized(lock) {
+                val at = outbox.indexOfFirst { it.key == item.key && it.refused == null }
+                if (at >= 0) {
+                    if (done.refused == null) outbox.removeAt(at) else outbox[at] = done
+                    persistLocked()
+                }
+                at >= 0
+            }
+            if (first) onInlineReply(done)
+            onChanged()
+            return
+        }
         if (lostCheck()) return
 
         synchronized(lock) {
@@ -373,6 +438,8 @@ class WritingStore(
                     prompt = it.prompt.toPersisted(),
                     isTakeBack = it.isTakeBack,
                     retried = it.retried,
+                    isInlineReply = it.isInlineReply,
+                    refused = it.refused,
                 )
             },
         )
@@ -415,6 +482,8 @@ class WritingStore(
                     prompt = o.prompt.toDomain(),
                     isTakeBack = o.isTakeBack,
                     retried = o.retried,
+                    isInlineReply = o.isInlineReply,
+                    refused = o.refused,
                 ),
             )
         }

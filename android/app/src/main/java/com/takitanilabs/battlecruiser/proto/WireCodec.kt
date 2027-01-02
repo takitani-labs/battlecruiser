@@ -91,6 +91,12 @@ object WireCodec {
             put("thread", call.thread)
             put("turn", call.turn)
         }
+        is DaemonCall.SnoozeThread -> tagged("snooze_thread") { put("thread", call.thread) }
+        is DaemonCall.UnsnoozeThread -> tagged("unsnooze_thread") { put("thread", call.thread) }
+        is DaemonCall.CloseThread -> tagged("close_thread") {
+            put("thread", call.thread)
+            put("stop", call.stop)
+        }
         is DaemonCall.GetDraft -> tagged("draft") {
             put("place", encodeThreadPlace(call.thread))
         }
@@ -398,6 +404,7 @@ object WireCodec {
             worktree = decodeWorktree(o["worktree"]),
             elsewhere = decodeTree(o["elsewhere"]),
             closed = o.long("closed"),
+            snoozed = o.long("snoozed"),
             highlights = o["highlights"]?.asArr().orEmpty().mapNotNull { h ->
                 val ho = h.asObj() ?: return@mapNotNull null
                 Highlight(at = ho.long("at") ?: 0L, text = ho.str("text") ?: "")
@@ -447,6 +454,7 @@ object WireCodec {
             put("elsewhere", JsonNull)
         }
         if (t.closed != null) put("closed", t.closed) else put("closed", JsonNull)
+        if (t.snoozed != null) put("snoozed", t.snoozed) else put("snoozed", JsonNull)
         put(
             "highlights",
             buildJsonArray {

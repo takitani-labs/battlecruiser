@@ -55,7 +55,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,7 +88,6 @@ import com.takitanilabs.battlecruiser.net.PairOutcome
 import com.takitanilabs.battlecruiser.net.PairingClient
 import com.takitanilabs.battlecruiser.ui.theme.BattlecruiserTheme
 import com.takitanilabs.battlecruiser.ui.theme.JetBrainsMonoFontFamily
-import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -98,41 +97,34 @@ fun PairScreen(
     authExpired: Boolean,
     canDismiss: Boolean,
     existingHosts: List<HostConfig>,
+    request: Request,
     onDismiss: () -> Unit,
     onSelectExisting: (String) -> Unit,
     onPair: suspend (address: String, code: String) -> PairOutcome,
 ) {
     val palette = BattlecruiserTheme.palette
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
 
-    var address by remember(initialAddress) { mutableStateOf(initialAddress) }
-    var code by remember(initialAddress) { mutableStateOf("") }
+    var address by rememberSaveable(initialAddress) { mutableStateOf(initialAddress) }
+    var code by rememberSaveable(initialAddress) { mutableStateOf("") }
     var scanning by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val busy = request.running
+    // The code works once, so it is not sent again when the screen is turned, whatever became of it.
+    var sent by rememberSaveable(initialAddress) { mutableStateOf(false) }
 
     fun submit(addr: String = address, pairCode: String = code) {
-        if (busy) return
-        scope.launch {
-            busy = true
-            error = null
-            when (val res = onPair(addr, pairCode)) {
-                is PairOutcome.Success -> {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                }
-                is PairOutcome.Failure -> {
-                    error = res.message
-                }
-            }
-            busy = false
+        sent = true
+        request.start {
+            val outcome = onPair(addr, pairCode)
+            if (outcome is PairOutcome.Success) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            (outcome as? PairOutcome.Failure)?.message
         }
     }
 
     // Auto-pair if launched via deep link with embedded code.
     LaunchedEffect(initialAddress) {
-        if (initialAddress.contains('#')) {
+        if (!sent && initialAddress.contains('#')) {
             val parsed = PairingClient.parseTarget(initialAddress)
             if (parsed?.code != null) {
                 address = parsed.baseUrl
@@ -147,9 +139,9 @@ fun PairScreen(
     ) { granted ->
         if (granted) {
             scanning = true
-            error = null
+            request.error = null
         } else {
-            error = "Camera permission is off. Allow it in Android settings or enter the address and code below."
+            request.error = "Camera permission is off. Allow it in Android settings or enter the address and code below."
         }
     }
 
@@ -165,10 +157,10 @@ fun PairScreen(
                         code = parsed.code
                         submit(parsed.baseUrl, parsed.code)
                     } else {
-                        error = "QR code had no pairing code. Type the code shown on your computer."
+                        request.error = "QR code had no pairing code. Type the code shown on your computer."
                     }
                 } else {
-                    error = "That QR code is not a Battlecruiser pairing link."
+                    request.error = "That QR code is not a Battlecruiser pairing link."
                 }
             },
             onClose = { scanning = false },
@@ -244,7 +236,7 @@ fun PairScreen(
                     PackageManager.PERMISSION_GRANTED
                 if (hasCam) {
                     scanning = true
-                    error = null
+                    request.error = null
                 } else {
                     cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                 }
@@ -367,9 +359,9 @@ fun PairScreen(
                 )
             }
 
-            if (!error.isNullOrBlank()) {
+            request.error?.let { error ->
                 Text(
-                    text = error.orEmpty(),
+                    text = error,
                     color = palette.fault,
                     fontSize = 13.sp,
                     lineHeight = 19.sp,

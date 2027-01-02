@@ -12,7 +12,7 @@ data class AppPreferences(
     val theme: ThemeScheme = ThemeScheme.System,
     val proseSp: Int = 15,
     val bubbleMessages: Boolean = true,
-    val groupByProject: Boolean = false,
+    val conversationTabs: Boolean = true,
     val backgroundService: Boolean = false,
     val notifyAsks: Boolean = true,
     val notifyEnds: Boolean = true,
@@ -28,7 +28,7 @@ class PreferencesStore(context: Context) {
         theme = ThemeScheme.fromId(prefs.getString("theme", ThemeScheme.System.id)),
         proseSp = prefs.getInt("prose_sp", 15).coerceIn(12, 20),
         bubbleMessages = prefs.getBoolean("bubble_messages", true),
-        groupByProject = prefs.getBoolean("group_by_project", false),
+        conversationTabs = prefs.getBoolean("show_conversation_tabs", true),
         backgroundService = prefs.getBoolean("background_service", false),
         notifyAsks = prefs.getBoolean("notify_asks", true),
         notifyEnds = prefs.getBoolean("notify_ends", true),
@@ -42,7 +42,7 @@ class PreferencesStore(context: Context) {
             .putString("theme", next.theme.id)
             .putInt("prose_sp", next.proseSp.coerceIn(12, 20))
             .putBoolean("bubble_messages", next.bubbleMessages)
-            .putBoolean("group_by_project", next.groupByProject)
+            .putBoolean("show_conversation_tabs", next.conversationTabs)
             .putBoolean("background_service", next.backgroundService)
             .putBoolean("notify_asks", next.notifyAsks)
             .putBoolean("notify_ends", next.notifyEnds)

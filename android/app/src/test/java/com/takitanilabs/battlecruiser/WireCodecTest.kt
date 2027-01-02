@@ -136,7 +136,7 @@ class WireCodecTest {
             assertEquals(1, q2.count())
             assertEquals("https://x.com/a/status/1", q2.all().first().url)
             assertEquals(3L, q2.all().first().project)
-            q2.replaceAll(emptyList())
+            q2.remove(q2.all().first())
             assertFalse(tmpFile.exists())
         } finally {
             tmpFile.delete()
@@ -234,5 +234,57 @@ class WireCodecTest {
         val heardOk = WireCodec.decodeServerMsg("""{"reply":{"id":13,"result":{"Ok":{"heard":{"text":"ok","translated":{"Ok":null}}}}}}""") as ServerMsg.ReplyMsg
         val heardOkVal = ((heardOk.result as CallResult.Ok).value as Reply.HeardReply).heard
         assertNull(heardOkVal.translationError)
+    }
+
+    @Test
+    fun encodesTheCallsThatPutAThreadAway() {
+        assertEquals("""{"call":{"id":1,"call":{"snooze_thread":{"thread":42}}}}""", WireCodec.encodeCall(1, DaemonCall.SnoozeThread(42)))
+        assertEquals("""{"call":{"id":2,"call":{"unsnooze_thread":{"thread":42}}}}""", WireCodec.encodeCall(2, DaemonCall.UnsnoozeThread(42)))
+        assertEquals(
+            """{"call":{"id":3,"call":{"close_thread":{"thread":42,"stop":false}}}}""",
+            WireCodec.encodeCall(3, DaemonCall.CloseThread(42, stop = false)),
+        )
+        assertEquals(
+            """{"call":{"id":4,"call":{"close_thread":{"thread":42,"stop":true}}}}""",
+            WireCodec.encodeCall(4, DaemonCall.CloseThread(42, stop = true)),
+        )
+    }
+
+    private fun threadJson(extra: String) =
+        """{"id":7,"project":2,"title":"Fix build","config":{"account":1,"model":"opus","effort":"high","mode":"plan"},"state":"working","since":100,"returned":200,"unseen":true,"worktree":{"branch":"fix/bug","base":"master","folder":"/repo-wt","removed":false},"elsewhere":{"folder":"/other","branch":"other"},"highlights":[{"at":150,"text":"Ran tests"},{"at":160,"text":"Wrote docs"}],"highlights_more":2,"suggestion":{"turn":5,"text":"Ship it"},"opened_by":3$extra}"""
+
+    @Test
+    fun readsSnoozedFromShellsAndEvents() {
+        val cases = mapOf(
+            "" to null,
+            ""","snoozed":null""" to null,
+            ""","snoozed":1750000000123""" to 1_750_000_000_123L,
+        )
+        for ((extra, snoozed) in cases) {
+            val event = WireCodec.decodeServerMsg("""{"thread":${threadJson(extra)}}""") as ServerMsg.ThreadMsg
+            val shell = WireCodec.decodeShell(
+                WireCodec.json.parseToJsonElement("""{"off":[],"accounts":[],"projects":[],"threads":[${threadJson(extra)}]}"""),
+            )
+            for (thread in listOf(event.thread, shell.threads.single())) {
+                assertEquals(extra, snoozed, thread.snoozed)
+                assertEquals(extra, snoozed == null, thread.isOpen)
+                assertEquals(3L, thread.openedBy)
+            }
+        }
+    }
+
+    @Test
+    fun theCachedShellIsTheOneThatWasSaved() {
+        val raw = """{"off":["links"],"accounts":[{"id":1,"engine":"claude","agent":"Claude","name":"work","present":true,"used":true,"limited_until":9}],"projects":[{"id":2,"path":"/srv/repo","name":"repo","config":{"account":1}}],"threads":[${threadJson(""","snoozed":55,"closed":null""")},${threadJson(""","snoozed":55,"closed":66""").replace(""""id":7""", """"id":8""")},${threadJson("").replace(""""id":7""", """"id":9""").replace(""""state":"working"""", """"state":{"limited":{"until":77}}""")}],"links_inbox":4}"""
+        val shell = WireCodec.decodeShell(WireCodec.json.parseToJsonElement(raw))
+        val again = WireCodec.decodeShell(WireCodec.json.parseToJsonElement(WireCodec.encodeShell(shell).toString()))
+        assertEquals(shell, again)
+        assertEquals(listOf(55L, 55L, null), again.threads.map { it.snoozed })
+        assertEquals(listOf(null, 66L, null), again.threads.map { it.closed })
+        assertEquals(listOf(3L, 3L, 3L), again.threads.map { it.openedBy })
+        assertEquals(2, again.threads.first().highlights.size)
+        assertEquals(2, again.threads.first().highlightsMore)
+        assertEquals("Ship it", again.threads.first().suggestion?.text)
+        assertEquals("other", again.threads.first().branch)
     }
 }

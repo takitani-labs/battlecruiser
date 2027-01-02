@@ -124,6 +124,18 @@ Ctrl+Shift+O lists the sessions that the agents have on disk for the accounts in
 
 Ctrl+Shift+P lets a phone on the same Tailscale network follow and answer threads, on a page that can be installed like an app, or in the native Android app under `android/`. The web page stays available for any browser and iOS: its bell turns on Web Push notifications when nobody is at the computer, and its microphone records up to 3 minutes for the computer to write down. The native Android app pairs with the same QR code or 8-character code, caches threads and pictures on the phone, records 16 kHz PCM directly for dictation, supports Battlecruiser's themes and multiple computers, and offers an optional foreground connection for direct Android notifications with inline replies and no third-party push relay.
 
+The Android app opens on a list of threads, with the ones that need you first. The strip above it has All and every project with an open thread, the most recently active first. Tap a project or swipe the list sideways to change. **Projects** opens the full set, with a search over names and paths, including projects with no open thread. The field beside it searches the threads of the project you are in, or of every project from All, and also finds snoozed and closed ones. When nothing matches in one project, a button looks for the same words in all of them. **Resume** returns to the last thread you had open there.
+
+In a conversation, the tabs are the open threads of its project. Tap one, or swipe the title sideways. **Threads** lists the open threads of every project, and the button beside it goes to the next one that needs you, in whatever project it is. To do without the tabs, turn off **Show conversation tabs** in the app's Settings. Swiping the title works either way.
+
+Hold a thread in a list or a tab, or tap the title of a conversation, to snooze it, close it or see its details. Closing works as on the computer: it ends the agent and deletes nothing, the app asks first when something still runs, and a message opens the thread again. Snoozed and closed threads are at the end of All and of each project.
+
+Back goes from a conversation straight to the list you left, at the same row and with the same search, however many threads you went through. After a restart the app shows the project you were in last on that computer. It opens no thread by itself, because that would mark it as read.
+
+A reply typed into a notification is sent as it is and leaves the draft of that thread alone. If the computer can't be reached, the reply waits on the phone until it can. If the computer refuses it, a notification says why and keeps your text. Snoozed threads send no notifications until they wake.
+
+A link that you share while the computer can't be reached waits on the phone too. If the computer refuses it, for example because Links is off there, the app says why and keeps the link. A line on Home opens the list, where you can try again or discard it. The app also tries again when it connects and when Links is turned on. Pairing the same computer again keeps everything that waits for it. To start over, remove it first.
+
 To install and keep the Android app updated automatically without Play Store, add `https://github.com/takitani-labs/battlecruiser` in [Obtainium](https://obtainium.imranr.dev/), which tracks the signed APK attached to each GitHub Release. Or build from source:
 
 ```sh
@@ -259,6 +271,8 @@ You can have several line-ups, such as one with your usual models and one with o
 Skills need "Agents open threads" in Settings > Features. A thread that an agent opened cannot use them. An agent that was already open in Hybrid when you updated Battlecruiser has to be opened again first.
 
 ## Threads by project
+
+This is about the window on the computer. The Android app has its own list and its own settings.
 
 After you first choose accounts, the window shows a picture of each layout option. Both start off. To change them later, press `Ctrl+,` to open Settings and choose Layout. Click anywhere in a row, including its picture, or move with Up and Down and press Enter or Space.
 

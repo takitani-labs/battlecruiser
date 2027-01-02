@@ -27,41 +27,40 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,12 +70,17 @@ import com.takitanilabs.battlecruiser.SaveLinkOutcome
 import com.takitanilabs.battlecruiser.UiState
 import com.takitanilabs.battlecruiser.data.SharedLinkDraft
 import com.takitanilabs.battlecruiser.model.Formatter
+import com.takitanilabs.battlecruiser.nav.NavIndex
 import com.takitanilabs.battlecruiser.proto.SavedLink
+import com.takitanilabs.battlecruiser.ui.components.AppSheet
+import com.takitanilabs.battlecruiser.ui.components.BarButton
+import com.takitanilabs.battlecruiser.ui.components.ProjectSwatch
+import com.takitanilabs.battlecruiser.ui.components.SearchField
+import com.takitanilabs.battlecruiser.ui.components.Touch
 import com.takitanilabs.battlecruiser.ui.theme.BattlecruiserTheme
 import com.takitanilabs.battlecruiser.ui.theme.InterFontFamily
 import com.takitanilabs.battlecruiser.ui.theme.JetBrainsMonoFontFamily
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,6 +91,7 @@ fun LinksScreen(
     onRefresh: () -> Unit,
     onAddLink: () -> Unit,
     onArchiveLink: (Long) -> Unit,
+    onUnsaved: () -> Unit,
 ) {
     val palette = BattlecruiserTheme.palette
     val uriHandler = LocalUriHandler.current
@@ -120,12 +125,13 @@ fun LinksScreen(
         }
     }
 
-    val countText = remember(filtered.size, active.size, query, state.linksLoaded) {
+    val countText = remember(filtered.size, active.size, query, state.linksLoaded, state.linksLoading) {
         when {
             query.isNotBlank() -> "${Formatter.count(filtered.size)} of ${Formatter.count(active.size)}"
             active.isNotEmpty() -> Formatter.counted(active.size, "link")
             state.linksLoaded -> "Inbox empty"
-            else -> "Loading…"
+            state.linksLoading -> "Loading…"
+            else -> "Not loaded"
         }
     }
 
@@ -144,13 +150,7 @@ fun LinksScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (showBackButton) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back to threads",
-                        tint = palette.text,
-                    )
-                }
+                BarButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to the threads", onBack, tint = palette.text)
             } else {
                 Spacer(Modifier.width(8.dp))
             }
@@ -165,9 +165,8 @@ fun LinksScreen(
                 Text(
                     text = buildString {
                         append(countText)
-                        if (state.queuedLinksCount > 0) {
-                            append(" · ${state.queuedLinksCount} queued")
-                        }
+                        val waiting = state.queuedLinks.size - state.refusedLinks.size
+                        if (waiting > 0) append(" · $waiting queued")
                     },
                     color = palette.text3,
                     fontSize = 12.sp,
@@ -193,51 +192,16 @@ fun LinksScreen(
 
         HorizontalDivider(color = palette.line)
 
+        // Otherwise Home is beside this and says it.
+        if (showBackButton) UnsavedLinksBanner(state.refusedLinks, onUnsaved)
+
         if (active.isNotEmpty() || query.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(palette.well)
-                    .border(1.dp, palette.line, RoundedCornerShape(10.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = palette.text3,
-                    modifier = Modifier.size(18.dp),
-                )
-                Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) {
-                        Text("Filter links", color = palette.text3, fontSize = 14.sp)
-                    }
-                    BasicTextField(
-                        state = filterState,
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        textStyle = TextStyle(
-                            color = palette.text,
-                            fontSize = 14.sp,
-                            fontFamily = InterFontFamily,
-                        ),
-                        cursorBrush = SolidColor(palette.focus),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                if (query.isNotEmpty()) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Clear filter",
-                        tint = palette.text3,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clickable { filterState.setTextAndPlaceCursorAtEnd("") },
-                    )
-                }
-            }
+            SearchField(
+                state = filterState,
+                hint = "Filter links",
+                ground = palette.well,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
         }
 
         state.linksError?.takeIf { it.isNotBlank() }?.let { err ->
@@ -269,7 +233,9 @@ fun LinksScreen(
                     val emptyText = when {
                         query.isNotBlank() -> "No link matches."
                         state.linksLoaded -> "No links in the inbox yet.\nShare from X or tap Add."
-                        else -> "Loading inbox…"
+                        state.linksLoading -> "Loading inbox…"
+                        state.isConnected -> "The links are not here yet."
+                        else -> "The links come when the computer is back."
                     }
                     Text(
                         text = emptyText,
@@ -350,55 +316,63 @@ private fun SavedLinkCard(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        // The title alone is too low for a finger.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (parsed != null) Modifier.clickable(onClickLabel = "Open link") { onOpenUrl(parsed.toString()) } else Modifier)
+                .heightIn(min = Touch),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = meta,
-                color = palette.text3,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (link.usedIn.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    text = Formatter.counted(link.usedIn.size, "thread"),
+                    text = meta,
                     color = palette.text3,
                     fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
-            }
-        }
-
-        val hasTags = !projectName.isNullOrBlank() || link.contentSaved || link.noise
-        if (hasTags) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-            ) {
-                if (!projectName.isNullOrBlank() && link.project != null) {
-                    val tint = palette.projectTint(link.project)
-                    LinkTagPill(text = projectName, fg = tint.ink, bg = tint.ground)
-                }
-                if (link.contentSaved) {
-                    LinkTagPill(text = "HTML+MD", fg = palette.link, bg = palette.selected)
-                }
-                if (link.noise) {
-                    LinkTagPill(text = "Noise", fg = palette.fault, bg = palette.faultGround)
+                if (link.usedIn.isNotEmpty()) {
+                    Text(
+                        text = Formatter.counted(link.usedIn.size, "thread"),
+                        color = palette.text3,
+                        fontSize = 12.sp,
+                    )
                 }
             }
-        }
 
-        Text(
-            text = title,
-            color = palette.text,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            lineHeight = 20.sp,
-            modifier = if (parsed != null) Modifier.clickable { onOpenUrl(parsed.toString()) } else Modifier,
-        )
+            val hasTags = !projectName.isNullOrBlank() || link.contentSaved || link.noise
+            if (hasTags) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                ) {
+                    if (!projectName.isNullOrBlank() && link.project != null) {
+                        val tint = palette.projectTint(link.project)
+                        LinkTagPill(text = projectName, fg = tint.ink, bg = tint.ground)
+                    }
+                    if (link.contentSaved) {
+                        LinkTagPill(text = "HTML+MD", fg = palette.link, bg = palette.selected)
+                    }
+                    if (link.noise) {
+                        LinkTagPill(text = "Noise", fg = palette.fault, bg = palette.faultGround)
+                    }
+                }
+            }
+
+            Text(
+                text = title,
+                color = palette.text,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 20.sp,
+            )
+        }
 
         if (link.summary.isNotBlank()) {
             Text(
@@ -451,7 +425,14 @@ private fun SavedLinkCard(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .then(if (parsed != null) Modifier.clickable { onOpenUrl(parsed.toString()) } else Modifier)
+                    .then(
+                        if (parsed != null) {
+                            Modifier.clickable(onClickLabel = "Open link") { onOpenUrl(parsed.toString()) }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .heightIn(min = Touch)
                     .padding(end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -478,7 +459,7 @@ private fun SavedLinkCard(
                 onClick = onArchive,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.heightIn(min = 36.dp),
+                modifier = Modifier.heightIn(min = Touch),
             ) {
                 Text("Archive", color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
@@ -500,230 +481,181 @@ private fun LinkTagPill(text: String, fg: androidx.compose.ui.graphics.Color, bg
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Saves a link. The project is chosen in the same picker as on Home, which finds every project. */
 @Composable
 fun ShareLinkSheet(
     draft: SharedLinkDraft,
-    state: UiState,
-    onSave: suspend (url: String, title: String?, note: String?, project: Long?) -> SaveLinkOutcome,
+    index: NavIndex,
+    connected: Boolean,
+    request: Request,
+    onSave: suspend (url: String, title: String?, note: String?, host: String?, project: Long?) -> SaveLinkOutcome,
     onDismiss: () -> Unit,
     onSaved: (queuedOffline: Boolean) -> Unit,
 ) {
     val palette = BattlecruiserTheme.palette
-    val scope = rememberCoroutineScope()
-    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     val urlState = rememberTextFieldState(initialText = draft.url)
     val noteState = rememberTextFieldState(initialText = draft.note)
-    var selectedProjectId by remember(draft) { mutableStateOf<Long?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    // With its computer: on another one the same number is another project.
+    var chosen by rememberSaveable { mutableStateOf<Pair<String?, Long?>>(null to null) }
+    val project = chosen.second.takeIf { chosen.first == index.host }
+    var choosing by rememberSaveable { mutableStateOf(false) }
 
-    val sortedProjects = remember(state.projects) {
-        state.projects.values.sortedBy { it.name.lowercase() }
+    fun save() = request.start {
+        val outcome = onSave(
+            urlState.text.toString(),
+            draft.title.ifBlank { null },
+            noteState.text.toString(),
+            index.host,
+            project,
+        )
+        if (outcome !is SaveLinkOutcome.Error) onSaved(outcome == SaveLinkOutcome.QueuedOffline)
+        (outcome as? SaveLinkOutcome.Error)?.message
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = palette.raised,
-        contentColor = palette.text,
-    ) {
+    AppSheet(
+        title = "Save link to Inbox",
+        onDismiss = onDismiss,
+        trailing = {
+            if (!connected) {
+                Text(
+                    text = "Offline, will queue",
+                    color = palette.ask,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+    ) { sheet ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .imePadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Save link to Inbox",
-                    color = palette.text,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
+            Labelled("Link URL") {
+                SheetField(
+                    label = "Link URL",
+                    state = urlState,
+                    hint = "https://x.com/...",
+                    lines = TextFieldLineLimits.SingleLine,
+                    font = JetBrainsMonoFontFamily,
                 )
-                if (!state.isConnected) {
+            }
+            Labelled("Project") {
+                val shape = RoundedCornerShape(12.dp)
+                val name = project?.let(index::projectName) ?: NO_PROJECT
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(palette.display)
+                        .border(1.dp, palette.line, shape)
+                        .clickable(role = Role.Button, onClickLabel = "Choose a project") { choosing = true }
+                        .heightIn(min = Touch)
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    project?.let { ProjectSwatch(it, size = 10.dp) }
                     Text(
-                        text = "Offline · will queue",
-                        color = palette.ask,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
+                        text = name,
+                        color = palette.text,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.UnfoldMore,
+                        contentDescription = null,
+                        tint = palette.text3,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Link URL", color = palette.text2, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(palette.display)
-                        .border(1.dp, palette.line, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                ) {
-                    if (urlState.text.isEmpty()) {
-                        Text("https://x.com/...", color = palette.text3, fontSize = 14.sp)
-                    }
-                    BasicTextField(
-                        state = urlState,
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        textStyle = TextStyle(
-                            color = palette.text,
-                            fontSize = 14.sp,
-                            fontFamily = JetBrainsMonoFontFamily,
-                        ),
-                        cursorBrush = SolidColor(palette.focus),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-
-            if (sortedProjects.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Project", color = palette.text2, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        ProjectChip(
-                            label = "Inbox (no project)",
-                            selected = selectedProjectId == null,
-                            onClick = { selectedProjectId = null },
-                        )
-                        for (project in sortedProjects) {
-                            ProjectChip(
-                                label = project.name,
-                                selected = selectedProjectId == project.id,
-                                onClick = { selectedProjectId = project.id },
-                            )
-                        }
-                    }
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Note (optional)", color = palette.text2, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 84.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(palette.display)
-                        .border(1.dp, palette.line, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                ) {
-                    if (noteState.text.isEmpty()) {
-                        Text("Optional note (project or idea)", color = palette.text3, fontSize = 14.sp)
-                    }
-                    BasicTextField(
-                        state = noteState,
-                        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 6),
-                        textStyle = TextStyle(
-                            color = palette.text,
-                            fontSize = 14.sp,
-                            fontFamily = InterFontFamily,
-                        ),
-                        cursorBrush = SolidColor(palette.focus),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-
-            error?.let { err ->
-                Text(
-                    text = err,
-                    color = palette.fault,
-                    fontSize = 13.sp,
+            Labelled("Note (optional)") {
+                SheetField(
+                    label = "Note",
+                    state = noteState,
+                    hint = "What it is for",
+                    lines = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 6),
+                    font = InterFontFamily,
                 )
             }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            request.error?.let { Text(it, color = palette.fault, fontSize = 14.sp, lineHeight = 20.sp) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
-                    onClick = onDismiss,
-                    enabled = !saving,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
+                    onClick = sheet::close,
+                    enabled = !request.running,
+                    modifier = Modifier.weight(1f).heightIn(min = Touch),
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     Text("Cancel", color = palette.text)
                 }
                 Button(
-                    onClick = {
-                        val url = urlState.text.toString().trim()
-                        if (url.isEmpty()) {
-                            error = "Enter a link URL."
-                            return@Button
-                        }
-                        saving = true
-                        error = null
-                        scope.launch {
-                            when (val res = onSave(url, draft.title.ifBlank { null }, noteState.text.toString(), selectedProjectId)) {
-                                SaveLinkOutcome.Saved -> {
-                                    saving = false
-                                    onSaved(false)
-                                }
-                                SaveLinkOutcome.QueuedOffline -> {
-                                    saving = false
-                                    onSaved(true)
-                                }
-                                is SaveLinkOutcome.Error -> {
-                                    saving = false
-                                    error = res.message
-                                }
-                            }
-                        }
-                    },
-                    enabled = !saving && urlState.text.toString().isNotBlank(),
+                    onClick = { save() },
+                    enabled = !request.running && urlState.text.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = palette.primary,
                         contentColor = palette.onPrimary,
                     ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = Touch),
                     shape = RoundedCornerShape(12.dp),
                 ) {
-                    Text(if (saving) "Saving…" else "Save", fontWeight = FontWeight.SemiBold)
+                    Text(if (request.running) "Saving…" else "Save", fontWeight = FontWeight.SemiBold)
                 }
             }
-
-            Spacer(Modifier.height(8.dp))
         }
+    }
+    if (choosing) {
+        ProjectPicker(
+            live = index,
+            selected = project,
+            none = NO_PROJECT,
+            counts = false,
+            onSelect = { chosen = index.host to it },
+            onDismiss = { choosing = false },
+        )
+    }
+}
+
+private const val NO_PROJECT = "Inbox (no project)"
+
+@Composable
+private fun Labelled(label: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, color = BattlecruiserTheme.palette.text2, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        content()
     }
 }
 
 @Composable
-private fun ProjectChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun SheetField(label: String, state: TextFieldState, hint: String, lines: TextFieldLineLimits, font: FontFamily) {
     val palette = BattlecruiserTheme.palette
-    val bg = if (selected) palette.selected else palette.panel
-    val border = if (selected) palette.primary else palette.line
-    val fg = if (selected) palette.text else palette.text2
-    Text(
-        text = label,
-        color = fg,
-        fontSize = 13.sp,
-        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        maxLines = 1,
+    val shape = RoundedCornerShape(12.dp)
+    Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(bg)
-            .border(1.dp, border, RoundedCornerShape(999.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-    )
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.display)
+            .border(1.dp, palette.line, shape)
+            .heightIn(min = Touch)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+    ) {
+        if (state.text.isEmpty()) Text(hint, color = palette.text3, fontSize = 15.sp)
+        BasicTextField(
+            state = state,
+            lineLimits = lines,
+            textStyle = TextStyle(color = palette.text, fontSize = 15.sp, lineHeight = 21.sp, fontFamily = font),
+            cursorBrush = SolidColor(palette.focus),
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+        )
+    }
 }
 
 private fun parseWebUrl(raw: String): Uri? {
