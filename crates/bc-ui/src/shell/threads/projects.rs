@@ -117,7 +117,9 @@ impl Threads {
         };
         self.flat.clear();
         self.flat.extend_from_slice(&self.order[..self.open]);
-        self.families.settle(&mut self.flat, opened, store);
+        let unfolded = &self.layout.unfolded_families;
+        self.families
+            .settle(&mut self.flat, opened, unfolded, store);
         if self.compact() {
             for id in self.flat.drain(..) {
                 if let Some(t) = store.thread(id) {
@@ -130,11 +132,10 @@ impl Threads {
                 if let Some(hand) = self.layout.threads.get(&id) {
                     stack.threads.sort_unstable();
                     self.families
-                        .settle_by_hand(&mut stack.threads, hand, opened, store);
+                        .settle_by_hand(&mut stack.threads, hand, opened, unfolded, store);
                 }
-                let nested = &self.families.nested;
                 let mut heads = stack.threads.iter().rev();
-                stack.last = heads.find(|id| !nested.contains_key(id)).copied();
+                stack.last = heads.find(|&&id| !self.families.follows(id)).copied();
                 if let Some(p) = store.project(id) {
                     names.push((id, rank::fold(&p.name)));
                 }
@@ -163,7 +164,14 @@ impl Threads {
         }
         self.tabs.sort_unstable();
         if let Some(hand) = self.project.and_then(|p| self.layout.threads.get(&p)) {
-            Families::default().settle_by_hand(&mut self.tabs, hand, Opened::Nested, store);
+            let unfolded = &self.layout.unfolded_families;
+            Families::default().settle_by_hand(
+                &mut self.tabs,
+                hand,
+                Opened::Nested,
+                unfolded,
+                store,
+            );
         }
         strip::place_tabs(&mut self.tab_edges, &self.tabs, store);
     }

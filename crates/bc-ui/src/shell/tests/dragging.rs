@@ -373,6 +373,12 @@ fn the_next_window_has_the_order_and_forgets_the_projects_that_went(cx: &mut Tes
     assert_eq!(saved["layout"]["threads"], serde_json::json!({}));
 }
 
+fn unfold(cx: &mut VisualTestContext, name: &'static str) {
+    refresh(cx);
+    super::panel::press(cx, name);
+    cx.run_until_parked();
+}
+
 #[gpui::test]
 fn a_thread_goes_with_those_that_its_agent_opened(cx: &mut TestAppContext) {
     let mut data = snapshot(9);
@@ -381,6 +387,7 @@ fn a_thread_goes_with_those_that_its_agent_opened(cx: &mut TestAppContext) {
     }
     let (app, cx) = setup(cx, data);
     key(cx, BOTH);
+    unfold(cx, "family 1 Show 2");
     assert_eq!(stack(&app, cx, 2), [1, 5, 7, 3, 9]);
 
     // Under the last of them, never between them.
@@ -410,6 +417,7 @@ fn a_thread_goes_with_those_that_its_agent_opened(cx: &mut TestAppContext) {
     let mut new = thread(11);
     new.opened_by = Some(ThreadId(3));
     app.push(ServerMsg::Thread(new), cx);
+    unfold(cx, "family 3 Show 1");
     assert_eq!(stack(&app, cx, 2), [9, 3, 11, 1, 5, 7]);
     assert_eq!(tabs(&app, cx), [9, 3, 11, 1, 5, 7]);
     drag(cx, "thread tab 3", "thread tab 5", false);

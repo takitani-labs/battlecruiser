@@ -232,9 +232,9 @@ Open **Settings > Agents** to see the exact text, edit it, restore the default o
 
 An agent can list open threads in the same project with `"$BATTLECRUISERD" agents list` and send a message from standard input with `"$BATTLECRUISERD" agents prompt THREAD -`. Each message names the sending thread.
 
-Threads opened by agents share the original folder and worktree and use your quota. In the sidebar they stand below the thread whose agent opened them. If that thread is closed or snoozed, they stand alone.
+Threads opened by agents share the original folder and worktree and use your quota. In the sidebar they are folded into the thread whose agent opened them. The button with their number on that thread shows them below it and hides them again, and the next window remembers it. One that needs an approval or an answer has a row of its own until it has it. If that thread is closed or snoozed, they stand alone.
 
-To keep them out of the sidebar and the tabs, open **Settings > Layout** and set **Threads opened by agents** to **Only in Subagents**. You then reach them from the Subagents tab of the thread that opened them. The filter still finds them. One that needs an approval or an answer comes back to the sidebar until it has it. If you turn off the Subagents tab, all of them are in the sidebar.
+To keep them out of the sidebar and the tabs, open **Settings > Layout** and set **Threads opened by agents** to **Only in Subagents**. You then reach them from the Subagents tab of the thread that opened them. The filter still finds them. One that needs an approval or an answer comes back to the sidebar until it has it. If you turn off the Subagents tab, they are all back in the sidebar with the thread that opened them.
 
 They cannot open more threads. If you chose a permission mode, the new agent must use the same vendor and mode. An agent can answer questions in a thread it opened. Only you can grant approvals if you chose a permission mode for either thread.
 

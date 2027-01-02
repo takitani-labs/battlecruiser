@@ -348,6 +348,11 @@ impl Threads {
             layout.threads.retain(|&id, _| store.project(id).is_some());
             layout.projects.retain(|&id| store.project(id).is_some());
         }
+        let gone = |id: &ThreadId| store.thread(*id).is_none();
+        if self.layout.unfolded_families.iter().any(gone) {
+            let layout = Arc::make_mut(&mut self.layout);
+            layout.unfolded_families.retain(|id| !gone(id));
+        }
         if let Some(id) = self.selected {
             let now_tier = store.thread(id).and_then(priority_tier);
             if now_tier != self.selected_tier {
@@ -419,12 +424,13 @@ impl Threads {
             for &id in &self.projects {
                 self.rows.push(Row::Project(id));
                 if self.layout.grouped && !self.layout.folded.contains(&id) {
-                    self.rows
-                        .extend(self.stacks[&id].threads.iter().copied().map(Row::Thread));
+                    let threads = self.families.shown(&self.stacks[&id].threads);
+                    self.rows.extend(threads.map(Row::Thread));
                 }
             }
         } else {
-            self.rows.extend(self.flat.iter().copied().map(Row::Thread));
+            self.rows
+                .extend(self.families.shown(&self.flat).map(Row::Thread));
         }
         if self.show_snoozed {
             self.rows.extend(
@@ -535,9 +541,9 @@ impl Threads {
             && let Some(stack) = self.stacks.get(&project)
         {
             let ids = if self.layout.tabs && self.project == Some(project) {
-                &self.tabs
+                self.tabs.clone()
             } else {
-                &stack.threads
+                self.families.shown(&stack.threads).collect()
             };
             if let Some(i) = ids.iter().position(|&one| one == id) {
                 let (before, after) = ids.split_at(i);
@@ -882,7 +888,8 @@ impl Threads {
             .gap(px(4.))
             .children(names.logo.map(|path| sign(path, "agent", agent_ink(path))))
             .children(snoozed.then(|| sign("bc/snooze.svg", "snoozed", p.text_3)))
-            .children(apart.then(|| sign("bc/worktree.svg", "worktree", p.text_3)));
+            .children(apart.then(|| sign("bc/worktree.svg", "worktree", p.text_3)))
+            .children(self.family_button(id, cx));
         let account = div().cut().child(names.account.clone());
         let machine = machine(store, thread, store.remote_label(), cx);
         let body = div().flex().flex_col().gap(px(2.));
